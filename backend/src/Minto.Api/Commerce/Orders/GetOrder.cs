@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Minto.Api.Data;
+using System.Security.Claims;
 
 namespace Minto.Api.Commerce.Orders;
 
@@ -13,7 +14,7 @@ public static class GetOrder
         return group;
     }
 
-    private static async Task<IResult> HandleAsync(Guid id, MintoDbContext db, CancellationToken ct) =>
-        await db.Orders.Include(order => order.Lines).SingleOrDefaultAsync(order => order.Id == id, ct) is { } order
+    private static async Task<IResult> HandleAsync(Guid id, ClaimsPrincipal user, MintoDbContext db, CancellationToken ct) =>
+        await db.Orders.Include(order => order.Lines).SingleOrDefaultAsync(order => order.Id == id && order.CustomerId == user.FindFirstValue(ClaimTypes.NameIdentifier), ct) is { } order
             ? Results.Ok(OrderResponse.From(order)) : Results.NotFound();
 }

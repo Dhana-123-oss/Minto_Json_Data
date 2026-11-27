@@ -9,7 +9,7 @@ React/Vite application for customer shopping and picker, rider, and admin operat
 - `rider@minto.local`: delivery queue, pickup handoff, and delivery transitions.
 - `admin@minto.local`: operational metrics plus access to picker and rider consoles.
 
-All development accounts use password `Minto@123`. The UI starts with local JSON data and automatically uses the API when it is available.
+All development accounts use password `Minto@123`. Customer commerce and the admin dashboard load authenticated API records. API failures must not create local orders or report successful mutations. Checkout currently offers COD; online payments require a provider integration. Some secondary picker/rider screens still contain sample state; see `../../../docs/requirements-status.md` from the workspace documentation map for the audited limitations.
 
 ```powershell
 npm install

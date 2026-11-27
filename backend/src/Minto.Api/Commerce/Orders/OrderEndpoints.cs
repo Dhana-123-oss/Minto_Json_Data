@@ -10,7 +10,6 @@ public static class OrderEndpoints
         group.MapListOrders();
         group.MapGetOrder();
         group.MapCreateOrder();
-        group.MapTransitionOrder();
         return app;
     }
 }

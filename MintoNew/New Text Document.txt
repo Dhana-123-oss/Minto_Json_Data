@@ -1,0 +1,215 @@
+Picker app features
+1. Picker login & profile
+   - Mobile OTP login
+   - Store/location selection
+   - Shift start/end
+   - Online/offline status
+2. Picking queue
+   - New orders list
+   - Priority order badge
+   - Delivery deadline
+   - Customer order details
+   - Order status: New → Picking → Packed → Ready
+3. Smart picking workflow
+   - Item-by-item checklist
+   - Product image, quantity, shelf location
+   - Barcode/QR scan
+   - Wrong item warning
+   - Duplicate item grouping
+   - Progress indicator: 6 of 10 items picked
+4. Out-of-stock handling
+   - Mark item unavailable
+   - Suggest replacement item
+   - Customer approval request
+   - Partial refund option
+   - Substitution history
+5. Quality check
+   - Freshness check
+   - Damaged item report
+   - Weight confirmation
+   - Upload product photo
+   - Final packing checklist
+6. Handover
+   - Generate order QR code
+   - Rider handover confirmation
+   - Pickup OTP
+   - Digital signature
+   - Handover timestamp
+7. Picker performance
+   - Orders completed
+   - Average picking time
+   - Accuracy percentage
+   - Missed item count
+   - Daily/weekly earnings or score
+
+
+Admin app features
+1. Dashboard
+   - Total orders
+   - Active pickers
+   - Active riders
+   - Pending orders
+   - Delayed orders
+   - Revenue and cancellations
+2. Live order tracking
+   - Order status timeline
+   - Picker assigned
+   - Rider assigned
+   - Delivery location
+   - Delay alerts
+   - Map view
+3. Picker management
+   - Add/edit/block picker
+   - Assign store and shifts
+   - Monitor picker workload
+   - View performance
+   - Approve leave or shift swap
+4. Rider management
+   - Rider onboarding approval
+   - Aadhaar/PAN/KYC status
+   - License and vehicle verification
+   - Face verification status
+   - Approve/reject documents
+   - Suspend or reactivate rider
+5. Product and inventory
+   - Add/edit products
+   - Stock management
+   - Low-stock alerts
+   - Category management
+   - Price and discount management
+   - Product availability toggle
+6. Store management
+   - Multiple store branches
+   - Store opening hours
+   - Store location
+   - Store stock
+   - Store-wise orders
+   - Store-wise staff assignment
+7. Issue management
+   - Missing item complaints
+   - Damaged product complaints
+   - Late delivery complaints
+   - Refund approval
+   - Customer support tickets
+8. Reports
+   - Daily sales
+   - Product-wise sales
+   - Store-wise sales
+   - Cancellation report
+   - Refund report
+   - Picker accuracy report
+   - Rider delivery report
+9. Notifications
+   - New order alert
+   - Delayed order alert
+   - Low stock alert
+   - Rider document expiry alert
+   - Rain surge announcement
+   - Broadcast message to all riders/pickers
+10. Security
+    - Role-based access
+    - Admin, manager, picker permissions
+    - Activity audit log
+    - Login history
+    - Approval history
+    - Data export
+
+Rider app
+- Rider onboarding/KYC status
+- Online/offline toggle
+- Live GPS location
+- Nearby order matching
+- Order accept/reject timer
+- Pickup QR scan
+- Pickup OTP verification
+- Route navigation
+- Customer call/chat
+- Delivery proof photo
+- Customer signature/OTP
+- Cash collection tracking
+- Digital wallet and payout
+- Rain surge notification
+- Accident/emergency SOS
+- Delivery issue reporting
+- Daily earnings and performance
+- Rating and feedback
+- Vehicle/service reminders
+- Document expiry alerts
+
+Customer app
+- Mobile OTP login
+- Address book
+- Live delivery tracking
+- ETA updates
+- Product search and filters
+- Product reviews and ratings
+- Wishlist
+- Coupons and offers
+- Replacement approval
+- Partial refund request
+- Multiple payment methods
+- Cash on delivery
+- Delivery instructions
+- Scheduled delivery
+- Reorder previous items
+- Subscription for milk/bread
+- Customer support chat
+- Order cancellation
+- Invoice download
+- Referral rewards
+- Loyalty points
+- Push notifications
+- Dark mode and language selection
+
+Store Manager app
+- Store dashboard
+- Today’s sales and orders
+- Store open/close toggle
+- Store-wise order management
+- Picker assignment
+- Rider assignment
+- Inventory tracking
+- Low-stock alerts
+- Expiry date tracking
+- Damaged item reporting
+- Supplier management
+- Purchase order creation
+- Stock transfer between stores
+- Product price update
+- Discount and offer management
+- Category management
+- Store opening hours
+- Delivery radius settings
+- Staff shift scheduling
+- Staff attendance
+- Picker performance
+- Rider performance
+- Sales reports
+- Profit and loss report
+- Refund approval
+- Customer complaint handling
+- Store audit log
+
+
+1. Picker picking checklist
+2. Barcode/QR scanning
+3. Out-of-stock replacement
+4. Rider and picker live order status
+5. Admin dashboard
+6. Rider KYC approval
+7. Inventory low-stock alerts
+8. Customer complaint and refund handling
+9. Picker/rider performance reports
+10. Role-based permissions
+11. Rider live tracking and navigation
+12. Customer live order tracking
+13. Replacement approval
+14. Delivery proof photo/OTP
+15. Store inventory and expiry alerts
+16. Staff shift and attendance
+17. Cash collection settlement
+18. Customer support and refunds
+19. Sales and performance reports
+20. Push notifications
+21. Coupons and loyalty points
+22. Role-based permissions

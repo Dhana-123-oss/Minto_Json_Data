@@ -1,0 +1,492 @@
+Picker app features
+1. Picker login & profile
+   - Mobile OTP login
+   - Store/location selection
+   - Shift start/end
+   - Online/offline status
+2. Picking queue
+   - New orders list
+   - Priority order badge
+   - Delivery deadline
+   - Customer order details
+   - Order status: New → Picking → Packed → Ready
+3. Smart picking workflow
+   - Item-by-item checklist
+   - Product image, quantity, shelf location
+   - Barcode/QR scan
+   - Wrong item warning
+   - Duplicate item grouping
+   - Progress indicator: 6 of 10 items picked
+4. Out-of-stock handling
+   - Mark item unavailable
+   - Suggest replacement item
+   - Customer approval request
+   - Partial refund option
+   - Substitution history
+5. Quality check
+   - Freshness check
+   - Damaged item report
+   - Weight confirmation
+   - Upload product photo
+   - Final packing checklist
+6. Handover
+   - Generate order QR code
+   - Rider handover confirmation
+   - Pickup OTP
+   - Digital signature
+   - Handover timestamp
+7. Picker performance
+   - Orders completed
+   - Average picking time
+   - Accuracy percentage
+   - Missed item count
+   - Daily/weekly earnings or score
+
+
+Admin app features
+1. Dashboard
+   - Total orders
+   - Active pickers
+   - Active riders
+   - Pending orders
+   - Delayed orders
+   - Revenue and cancellations
+2. Live order tracking
+   - Order status timeline
+   - Picker assigned
+   - Rider assigned
+   - Delivery location
+   - Delay alerts
+   - Map view
+3. Picker management
+   - Add/edit/block picker
+   - Assign store and shifts
+   - Monitor picker workload
+   - View performance
+   - Approve leave or shift swap
+4. Rider management
+   - Rider onboarding approval
+   - Aadhaar/PAN/KYC status
+   - License and vehicle verification
+   - Face verification status
+   - Approve/reject documents
+   - Suspend or reactivate rider
+5. Product and inventory
+   - Add/edit products
+   - Stock management
+   - Low-stock alerts
+   - Category management
+   - Price and discount management
+   - Product availability toggle
+6. Store management
+   - Multiple store branches
+   - Store opening hours
+   - Store location
+   - Store stock
+   - Store-wise orders
+   - Store-wise staff assignment
+7. Issue management
+   - Missing item complaints
+   - Damaged product complaints
+   - Late delivery complaints
+   - Refund approval
+   - Customer support tickets
+8. Reports
+   - Daily sales
+   - Product-wise sales
+   - Store-wise sales
+   - Cancellation report
+   - Refund report
+   - Picker accuracy report
+   - Rider delivery report
+9. Notifications
+   - New order alert
+   - Delayed order alert
+   - Low stock alert
+   - Rider document expiry alert
+   - Rain surge announcement
+   - Broadcast message to all riders/pickers
+10. Security
+    - Role-based access
+    - Admin, manager, picker permissions
+    - Activity audit log
+    - Login history
+    - Approval history
+    - Data export
+
+Rider app
+- Rider onboarding/KYC status
+- Online/offline toggle
+- Live GPS location
+- Nearby order matching
+- Order accept/reject timer
+- Pickup QR scan
+- Pickup OTP verification
+- Route navigation
+- Customer call/chat
+- Delivery proof photo
+- Customer signature/OTP
+- Cash collection tracking
+- Digital wallet and payout
+- Rain surge notification
+- Accident/emergency SOS
+- Delivery issue reporting
+- Daily earnings and performance
+- Rating and feedback
+- Vehicle/service reminders
+- Document expiry alerts
+
+Customer app
+- Mobile OTP login
+- Address book
+- Live delivery tracking
+- ETA updates
+- Product search and filters
+- Product reviews and ratings
+- Wishlist
+- Coupons and offers
+- Replacement approval
+- Partial refund request
+- Multiple payment methods
+- Cash on delivery
+- Delivery instructions
+- Scheduled delivery
+- Reorder previous items
+- Subscription for milk/bread
+- Customer support chat
+- Order cancellation
+- Invoice download
+- Referral rewards
+- Loyalty points
+- Push notifications
+- Dark mode and language selection
+
+Store Manager app
+- Store dashboard
+- Today’s sales and orders
+- Store open/close toggle
+- Store-wise order management
+- Picker assignment
+- Rider assignment
+- Inventory tracking
+- Low-stock alerts
+- Expiry date tracking
+- Damaged item reporting
+- Supplier management
+- Purchase order creation
+- Stock transfer between stores
+- Product price update
+- Discount and offer management
+- Category management
+- Store opening hours
+- Delivery radius settings
+- Staff shift scheduling
+- Staff attendance
+- Picker performance
+- Rider performance
+- Sales reports
+- Profit and loss report
+- Refund approval
+- Customer complaint handling
+- Store audit log
+
+
+1. Picker picking checklist
+2. Barcode/QR scanning
+3. Out-of-stock replacement
+4. Rider and picker live order status
+5. Admin dashboard
+6. Rider KYC approval
+7. Inventory low-stock alerts
+8. Customer complaint and refund handling
+9. Picker/rider performance reports
+10. Role-based permissions
+11. Rider live tracking and navigation
+12. Customer live order tracking
+13. Replacement approval
+14. Delivery proof photo/OTP
+15. Store inventory and expiry alerts
+16. Staff shift and attendance
+17. Cash collection settlement
+18. Customer support and refunds
+19. Sales and performance reports
+20. Push notifications
+21. Coupons and loyalty points
+22. Role-based permissions
+
+
+You are the senior full-stack developer responsible for completing the Minto grocery delivery application.
+
+Do not only explain the project. Inspect the existing code, implement the pending features, connect incomplete screens to the existing APIs, run tests/builds, and report the actual result. Do not claim a feature is completed unless it is implemented, connected, tested, and verified.
+
+PROJECT:
+Minto is a grocery ordering and last-mile delivery application.
+
+WORKSPACE:
+- Root: D:\Minto
+- Backend: backend/
+- Frontend: frontend/
+- Documentation: docs/ and documents/
+- Do not modify backup folders.
+- Use docs/requirements-status.md and the existing source code as the current source of truth.
+
+TECHNOLOGY:
+- Backend: ASP.NET Core modular monolith
+- Frontend: React + Vite
+- Development database: EF Core InMemory
+- Production database: PostgreSQL
+- Roles: Customer, Picker, Rider, Admin, Manager
+
+DEVELOPMENT ACCOUNTS:
+- customer@minto.local
+- picker@minto.local
+- rider@minto.local
+- admin@minto.local
+- Password: Minto@123
+
+CORE ORDER FLOW:
+Placed → Picking → Picked → Packed → ReadyForPickup → Assigned → Accepted → OutForDelivery → Delivered
+
+Preserve the existing domain state machine, inventory reservation, payment rules, role authorization, ownership checks, and invalid-transition protection.
+
+ALREADY IMPLEMENTED:
+
+Picker:
+- Development mobile OTP/login flow
+- Store/location selection API
+- Shift availability
+- Online/offline status
+- Picking queue
+- New orders
+- Priority orders
+- Delivery deadlines
+- Customer order details
+- Order status transitions
+- Item checklist
+- Barcode mismatch validation
+- Wrong-item rejection
+- Picking progress persistence
+- Out-of-stock handling
+- Replacement proposal
+- Customer approval API
+- Partial refund API
+- Substitution history
+- Freshness check
+- Damaged-item report
+- Weight confirmation
+- Product-photo upload contract
+- Final packing checklist API
+- Pickup OTP
+- Handover timestamp/signature contract
+- Picker performance API and reports
+
+Admin:
+- Dashboard
+- Total, pending, and delayed orders
+- Active picker/rider counts
+- Revenue and cancellations
+- Order timeline
+- Picker/rider assignment information
+- Delivery-location persistence
+- KYC submission and approval API
+- Inventory CRUD
+- Stock management
+- Low-stock and expiry alerts
+- Store branches
+- Store open/close API
+- Staff assignment
+- Complaints
+- Refund approval API
+- Reports
+- Notifications and broadcasts
+- Role-based permissions
+- Audit records
+- Login history
+- Approval history
+- Data export
+
+Rider:
+- Rider onboarding/KYC status API
+- Online/offline status
+- Browser GPS persistence
+- Rider queue and order assignment
+- Pickup OTP verification
+- Delivery proof API
+- COD/cash settlement
+- SOS reporting
+- Delivery issue reporting
+- Ratings API
+- Vehicle reminders
+- Document-expiry data support
+
+Customer:
+- Development login/OTP flow
+- Address book
+- Live-order polling
+- Product search and filters
+- Product reviews and ratings
+- Wishlist
+- Coupons
+- Loyalty points
+- Replacement approval API
+- Refund request API
+- Payment-record persistence
+- Cash on delivery
+- Complaints
+- Order history
+
+Store Manager:
+- Store dashboard API
+- Store open/close
+- Store-wise orders
+- Picker and rider assignment
+- Inventory tracking
+- Low-stock and expiry alerts
+- Supplier management
+- Purchase orders
+- Stock transfers
+- Product price updates
+- Staff shifts and attendance
+- Picker/rider performance APIs
+- Sales reports
+- Refund approval API
+- Complaint handling API
+
+PENDING OR PARTIALLY COMPLETED WORK:
+
+Picker:
+- Connect picker profile UI to real API data
+- Connect shift controls to persisted data
+- Complete performance dashboard UI
+- Complete quality-check UI
+- Complete handover UI
+- Implement real camera-based barcode/QR scanning
+- Add production SMS/WhatsApp OTP integration
+
+Admin:
+- Complete picker add/edit/block UI
+- Complete picker workload and performance UI
+- Complete leave and shift-swap approval screens
+- Complete live map view
+- Add production delay alerts
+- Complete Aadhaar/PAN/license verification workflows
+- Add production face verification
+- Complete detailed audit-log UI
+- Remove remaining sample/default data from secondary screens
+
+Rider:
+- Implement camera-based QR scanning
+- Integrate maps and route navigation
+- Add customer call/chat
+- Add wallet and payout workflows
+- Add rain-surge notifications
+- Implement customer signature capture
+- Complete earnings dashboard
+- Complete document verification UI
+- Add production KYC/face verification
+- Add real-time order matching
+- Add production push notifications
+
+Customer:
+- Integrate real ETA and maps
+- Add multiple payment gateways
+- Complete delivery-instruction UI
+- Add scheduled delivery
+- Add reorder functionality
+- Add milk/bread subscriptions
+- Add customer support chat
+- Complete order-cancellation UI
+- Add invoice download
+- Add referral rewards
+- Connect replacement/refund approval controls to screens
+- Complete payment controls
+- Add dark mode and language selection
+- Add production push notifications
+
+Store Manager:
+- Complete profit-and-loss report
+- Complete store stock UI
+- Complete delivery-radius settings
+- Complete expiry and damaged-item workflows
+- Complete supplier and purchase-order UI verification
+- Complete store audit-log UI
+- Remove remaining sample/default manager data
+
+EXTERNAL INTEGRATIONS REQUIRED:
+- SMS/WhatsApp OTP provider
+- Payment gateway
+- Rider wallet/payout provider
+- Maps/routing provider
+- Native camera, barcode, and QR scanning
+- Photo/signature object storage
+- FCM/APNs/Web Push
+- Real-time chat/support service
+- Production KYC and face-verification provider
+- PostgreSQL migrations
+- Integration tests and end-to-end tests
+- Production deployment configuration
+
+IMPLEMENTATION RULES:
+
+1. Read the existing README files, documentation, APIs, models, frontend components, and tests before changing code.
+2. Do not rewrite working functionality.
+3. Do not replace real API functionality with mock data.
+4. Find all screens using local/sample state and connect them to persisted APIs.
+5. Reuse existing models, endpoints, authorization rules, and styling conventions.
+6. Enforce customer ownership and staff role permissions.
+7. Reject unauthorized actions and invalid order transitions.
+8. Do not fabricate payment, inventory, delivery, KYC, or verification success.
+9. Do not hardcode secrets or provider credentials.
+10. If an external provider is unavailable, create a secure adapter/configuration contract and clearly mark it as pending.
+11. Add or update backend tests for every backend change.
+12. Run backend build, backend tests, frontend build, and relevant integration tests.
+13. Verify the full flow:
+    Customer checkout → Picker picking → Quality check → Rider pickup → Delivery → Payment/COD completion.
+14. Handle loading, error, empty, validation, and permission-denied states.
+15. Keep the application responsive for mobile and desktop.
+16. Update docs/requirements-status.md after verified changes.
+17. Never report a feature as completed until it has been implemented and verified.
+
+WORK PRIORITY:
+
+Phase 1:
+- Audit the repository and compare the code with this feature list.
+- Identify broken builds, failing tests, missing APIs, and local/sample UI state.
+
+Phase 2:
+- Complete existing API-to-UI wiring for Picker, Rider, Customer, Admin, and Manager screens.
+- Remove sample data where persisted API data exists.
+
+Phase 3:
+- Implement the pending business workflows and UI listed above.
+- Preserve all authorization, ownership, and state-machine rules.
+
+Phase 4:
+- Add production integration adapters.
+- Add database migrations, integration tests, e2e tests, and deployment configuration.
+
+FINAL RESPONSE FORMAT:
+
+After each work cycle, report:
+
+1. Completed:
+   - Features implemented
+   - Files changed
+   - API/UI changes
+
+2. Verification:
+   - Backend build result
+   - Backend test result
+   - Frontend build result
+   - Integration/e2e test result
+   - Manual flow verification result
+
+3. Still pending:
+   - Incomplete features
+   - External credentials required
+   - Known limitations
+
+4. Next priority:
+   - The next highest-priority implementation task
+
+The final application should be called production-ready only after the critical customer, picker, rider, admin, and manager workflows are implemented, connected to real APIs, tested, and verified.

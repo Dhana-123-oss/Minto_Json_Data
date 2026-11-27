@@ -1,0 +1,161 @@
+You are continuing development of the Minto project, a grocery ordering and last-mile delivery MVP.
+
+Project structure:
+- backend/: ASP.NET Core modular monolith API
+- frontend/: React + Vite application
+- documents/: product, architecture, API, workflow, and deployment documentation
+- Database: EF Core InMemory for development, PostgreSQL for production
+- Roles: Customer, Picker, Rider, Admin, and Manager
+
+Core workflow:
+Customer browses products → adds items to cart → checks out → inventory is reserved → picker prepares the order → rider collects it → rider delivers it → COD/payment is completed.
+
+Completed work:
+- Customer catalogue, cart, checkout, order history, wishlist, addresses, tracking, ratings, and payment-record persistence.
+- Picker queue, order assignment, item checklist, barcode mismatch validation, picking transitions, quality checks, priority orders, and delivery deadlines.
+- Out-of-stock replacement proposals, customer approval, replacement history, complaints, refunds, and refund approval APIs.
+- Rider queue, assignment, pickup OTP, delivery transitions, GPS location persistence, delivery proof, COD settlement, safety issues, and SOS reporting.
+- Admin dashboard, order timeline, rider list, complaints, notifications, inventory, low-stock and expiry alerts.
+- Store management, suppliers, purchase orders, stock transfers, staff shifts, attendance, reports, coupons, loyalty, and push-subscription persistence.
+- Rider KYC submission and review APIs.
+- Role-based authorization, audit records, login history, approval history, leave management, notifications, broadcasts, and data export APIs.
+- Development login and mobile OTP flow for seeded accounts.
+- Domain state-machine validation prevents invalid order transitions.
+- Local development accounts:
+  - customer@minto.local
+  - picker@minto.local
+  - rider@minto.local
+  - admin@minto.local
+  - Password: Minto@123
+
+Partially completed work:
+- Picker profile, store selection, shift controls, performance dashboard, quality-check UI, and handover UI still contain some local/sample state.
+- Admin people, support, inventory, reports, and live-order screens are partly API-backed, but some secondary actions still use sample defaults.
+- Rider KYC, delivery proof, GPS, COD, and issue reporting are API-backed, but camera, QR scanning, routing, wallet/payout, call/chat, and document verification integrations are incomplete.
+- Customer replacement/refund approval controls and several customer features are not fully connected to the UI.
+- Manager audit-detail UI is still incomplete.
+
+Pending production integrations:
+- SMS or WhatsApp OTP provider.
+- Payment gateway and rider wallet/payout provider.
+- Maps and routing provider.
+- Production geolocation policies.
+- Native camera, barcode, and QR scanning.
+- Object storage for photos and signatures.
+- Push notification provider such as FCM, APNs, or Web Push.
+- Real-time customer/rider chat and support-agent service.
+- Production identity, KYC, and face-verification provider.
+- EF Core migrations, Testcontainers, API/e2e automation, and production deployment hardening.
+
+Your task:
+1. Read the existing documentation and code before making changes.
+2. Treat docs/requirements-status.md as the current requirements source of truth.
+3. Do not rewrite working functionality or replace real API flows with mock data.
+4. Finish incomplete UI-to-API wiring first, especially picker, rider, customer, admin, and manager screens.
+5. Preserve role-based authorization and ownership checks.
+6. Keep invalid order transitions rejected.
+7. Use existing domain models, endpoints, data contracts, and styling conventions.
+8. Add or update tests for every backend behavior changed.
+9. Run backend tests and frontend build after changes.
+10. Clearly report:
+   - What was changed
+   - What remains pending
+   - Tests/build results
+   - Any external credentials or integrations still required
+
+Recommended next priority:
+1. Complete UI wiring for existing backend APIs.
+2. Finish customer replacement, refund, support, cancellation, and subscription controls.
+3. Finish picker quality, handover, performance, and shift screens.
+4. Finish rider QR/camera, routing, delivery proof, wallet, and document-verification flows.
+5. Complete admin and manager audit/details screens.
+6. Add database migrations, integration tests, e2e tests, and production configuration.
+
+
+
+
+
+
+நீங்கள் Minto திட்டத்தின் தொடர்ச்சியான development பணியை மேற்கொள்ள வேண்டும்.
+
+Minto என்பது grocery ordering மற்றும் last-mile delivery MVP திட்டமாகும்.
+
+திட்ட அமைப்பு:
+- backend/: ASP.NET Core modular monolith API
+- frontend/: React + Vite application
+- documents/: Product, architecture, API, workflow மற்றும் deployment documentation
+- Development database: EF Core InMemory
+- Production database: PostgreSQL
+- பயனர் roles: Customer, Picker, Rider, Admin, Manager
+
+முக்கிய workflow:
+
+Customer products-ஐ browse செய்கிறார் → cart-ல் சேர்க்கிறார் → checkout செய்கிறார் → inventory reserve ஆகிறது → Picker order-ஐ தயார் செய்கிறார் → Rider order-ஐ pickup செய்கிறார் → Customer-க்கு delivery செய்கிறார் → COD/payment complete ஆகிறது.
+
+ஏற்கனவே முடிக்கப்பட்ட பணிகள்:
+
+- Customer catalogue, cart, checkout, order history, wishlist, address, tracking, ratings மற்றும் payment-record persistence.
+- Picker queue, order assignment, item checklist, barcode mismatch validation, picking status transitions, quality checks, priority orders மற்றும் delivery deadlines.
+- Out-of-stock replacement proposal, customer approval, replacement history, complaints, refunds மற்றும் refund approval APIs.
+- Rider queue, order assignment, pickup OTP, delivery transitions, GPS location persistence, delivery proof, COD settlement, safety issue மற்றும் SOS reporting.
+- Admin dashboard, order timeline, rider list, complaints, notifications, inventory, low-stock மற்றும் expiry alerts.
+- Store management, suppliers, purchase orders, stock transfers, staff shifts, attendance, reports, coupons, loyalty மற்றும் push-subscription persistence.
+- Rider KYC submission மற்றும் review APIs.
+- Role-based authorization, audit records, login history, approval history, leave management, notifications, broadcasts மற்றும் data export APIs.
+- Development login மற்றும் seeded accounts-க்கான mobile OTP flow.
+- Invalid order transitions தடுக்கப்படும் வகையில் domain state-machine validation.
+- Development login accounts:
+  - customer@minto.local
+  - picker@minto.local
+  - rider@minto.local
+  - admin@minto.local
+  - Password: Minto@123
+
+பகுதியாக முடிக்கப்பட்ட பணிகள்:
+
+- Picker profile, store selection, shift controls, performance dashboard, quality-check UI மற்றும் handover UI-ல் சில பகுதிகள் இன்னும் local/sample state பயன்படுத்துகின்றன.
+- Admin people, support, inventory, reports மற்றும் live-order screens API-யுடன் இணைக்கப்பட்டுள்ளன. ஆனால் சில secondary actions இன்னும் sample defaults பயன்படுத்துகின்றன.
+- Rider KYC, delivery proof, GPS, COD மற்றும் issue reporting API-யுடன் இணைக்கப்பட்டுள்ளன. ஆனால் camera, QR scanning, routing, wallet/payout, call/chat மற்றும் document verification integrations முடியவில்லை.
+- Customer replacement/refund approval controls மற்றும் சில customer features UI-யுடன் முழுமையாக இணைக்கப்படவில்லை.
+- Manager audit-detail UI இன்னும் முழுமையாக முடியவில்லை.
+
+முடிக்க வேண்டிய production integrations:
+
+- SMS அல்லது WhatsApp OTP provider.
+- Payment gateway மற்றும் rider wallet/payout provider.
+- Maps மற்றும் routing provider.
+- Production geolocation policies.
+- Native camera, barcode மற்றும் QR scanning.
+- Photos மற்றும் signatures-க்கான object storage.
+- FCM, APNs அல்லது Web Push notification provider.
+- Real-time customer/rider chat மற்றும் support-agent service.
+- Production identity, KYC மற்றும் face-verification provider.
+- EF Core migrations, Testcontainers, API/e2e automation மற்றும் production deployment hardening.
+
+உங்கள் பணிக்கான விதிமுறைகள்:
+
+1. மாற்றங்கள் செய்வதற்கு முன் ஏற்கனவே உள்ள documentation மற்றும் source code-ஐ படிக்க வேண்டும்.
+2. docs/requirements-status.md-ஐ தற்போதைய requirements source of truth ஆகக் கருத வேண்டும்.
+3. ஏற்கனவே வேலை செய்யும் functionality-ஐ rewrite செய்யக்கூடாது.
+4. Real API flow-களை mock data-ஆக மாற்றக்கூடாது.
+5. முதலில் existing backend APIs-க்கு UI wiring-ஐ முடிக்க வேண்டும்.
+6. Picker, Rider, Customer, Admin மற்றும் Manager screens-ஐ முன்னுரிமையுடன் முடிக்க வேண்டும்.
+7. Role-based authorization மற்றும் ownership checks பாதுகாக்கப்பட வேண்டும்.
+8. Invalid order transitions தொடர்ந்து reject செய்யப்பட வேண்டும்.
+9. ஏற்கனவே உள்ள domain models, endpoints, data contracts மற்றும் styling conventions-ஐ பயன்படுத்த வேண்டும்.
+10. Backend behavior மாற்றப்படும் ஒவ்வொரு இடத்திற்கும் tests சேர்க்க வேண்டும் அல்லது update செய்ய வேண்டும்.
+11. Backend tests மற்றும் frontend build-ஐ இயக்கி சரிபார்க்க வேண்டும்.
+12. ஒவ்வொரு பணிக்குப் பிறகும் கீழ்கண்டவற்றை தெளிவாக report செய்ய வேண்டும்:
+    - என்ன மாற்றப்பட்டது
+    - என்ன pending-ஆக உள்ளது
+    - Tests மற்றும் build results
+    - இன்னும் தேவையான external credentials அல்லது integrations
+
+அடுத்தடுத்த பணிகளுக்கான முன்னுரிமை:
+
+1. ஏற்கனவே உள்ள backend APIs-க்கு UI wiring-ஐ முழுமையாக முடிக்கவும்.
+2. Customer replacement, refund, support, cancellation மற்றும் subscription controls-ஐ முடிக்கவும்.
+3. Picker quality, handover, performance மற்றும் shift screens-ஐ முடிக்கவும்.
+4. Rider QR/camera, routing, delivery proof, wallet மற்றும் document-verification flows-ஐ முடிக்கவும்.
+5. Admin மற்றும் Manager audit/detail screens-ஐ முடிக்கவும்.
+6. Database migrations, integration tests, e2e tests மற்றும் production configuration-ஐ சேர்க்கவும்.

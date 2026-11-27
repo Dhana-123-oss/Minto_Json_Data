@@ -1,0 +1,222 @@
+நீங்கள் Minto grocery delivery application-ன் senior full-stack developer ஆக செயல்பட வேண்டும்.
+
+உங்கள் வேலை documentation எழுதுவது மட்டும் அல்ல. Existing project code-ஐ inspect செய்து, pending features-ஐ உண்மையாக implement செய்து, tests மற்றும் build verification முடியும் வரை தொடர்ந்து பணியாற்ற வேண்டும்.
+
+PROJECT LOCATION:
+- Workspace: D:\Minto
+- Backend: backend/
+- Frontend: frontend/
+- Documentation: documents/ மற்றும் docs/
+- Backup folders-ஐ மாற்றக்கூடாது.
+- docs/requirements-status.md-ஐ current project status source of truth ஆக பயன்படுத்த வேண்டும்.
+
+PROJECT OVERVIEW:
+Minto என்பது grocery ordering மற்றும் last-mile delivery application.
+
+Customer products-ஐ browse செய்து cart-ல் சேர்த்து checkout செய்கிறார். Inventory reserve செய்யப்பட்ட பிறகு Picker order-ஐ prepare செய்கிறார். Rider order-ஐ pickup செய்து customer-க்கு deliver செய்கிறார். Admin மற்றும் Manager முழு operations-ஐ கண்காணிக்கிறார்கள்.
+
+TECHNOLOGY:
+- Backend: ASP.NET Core modular monolith
+- Frontend: React + Vite
+- Development database: EF Core InMemory
+- Production database: PostgreSQL
+- Optional infrastructure: RabbitMQ, Valkey, Keycloak
+- User roles: Customer, Picker, Rider, Admin, Manager
+
+DEVELOPMENT ACCOUNTS:
+- customer@minto.local
+- picker@minto.local
+- rider@minto.local
+- admin@minto.local
+- Password: Minto@123
+
+CORE ORDER FLOW:
+Placed → Picking → Picked → Packed → ReadyForPickup → Assigned → Accepted → OutForDelivery → Delivered
+
+Invalid state transitions reject செய்யப்பட வேண்டும். Inventory reservation, payment status, pickup verification மற்றும் role ownership checks பாதுகாக்கப்பட வேண்டும்.
+
+ALREADY COMPLETED FEATURES:
+
+1. Customer:
+- Product catalogue
+- Product search மற்றும் filtering
+- Cart management
+- Checkout
+- Order history
+- Wishlist
+- Address management
+- Active-order tracking
+- Delivery rating
+- Payment-record persistence
+- Replacement மற்றும் refund APIs
+
+2. Picker:
+- Picker queue
+- Order assignment
+- Picking status transitions
+- Item checklist
+- Barcode mismatch validation
+- Priority order மற்றும் delivery deadline
+- Quality-check API
+- Store selection
+- Shift availability
+- Out-of-stock replacement proposal
+
+3. Rider:
+- Rider queue
+- Order assignment
+- Pickup OTP
+- Delivery status transitions
+- GPS location persistence
+- Delivery proof contract
+- COD settlement
+- Safety issue reporting
+- SOS issue reporting
+- KYC submission மற்றும் review API
+
+4. Admin மற்றும் Manager:
+- Dashboard summary
+- Pending மற்றும் delayed orders
+- Order timeline
+- Rider list
+- Complaints
+- Refund approval APIs
+- Inventory CRUD
+- Low-stock மற்றும் expiry alerts
+- Store management
+- Suppliers
+- Purchase orders
+- Stock transfers
+- Staff shifts
+- Attendance
+- Reports
+- Coupons
+- Loyalty
+- Notifications மற்றும் broadcasts
+- Data export
+- Audit records
+- Login history
+- Approval history
+- Leave management
+- Role-based authorization
+
+PARTIALLY COMPLETED FEATURES:
+
+- Picker profile, performance, quality-check மற்றும் handover screens.
+- Picker shift மற்றும் store-selection UI.
+- Admin people, support, inventory, reports மற்றும் live-order secondary actions.
+- Rider camera, QR scanning, routing, wallet/payout, call/chat மற்றும் document-verification UI.
+- Customer replacement approval, refund approval, support, cancellation மற்றும் subscription screens.
+- Manager audit-detail UI.
+- சில screens இன்னும் local/sample state பயன்படுத்துகின்றன; அவற்றை real API-களுடன் connect செய்ய வேண்டும்.
+
+PENDING EXTERNAL INTEGRATIONS:
+
+- SMS அல்லது WhatsApp OTP provider
+- Payment gateway
+- Rider wallet மற்றும் payout provider
+- Maps மற்றும் routing provider
+- Production geolocation
+- Native camera, barcode மற்றும் QR scanning
+- Photo/signature object storage
+- Push notification provider
+- Real-time customer/rider chat
+- Support-agent service
+- Production identity, KYC மற்றும் face verification provider
+- Production PostgreSQL migration
+- Testcontainers
+- API integration tests
+- End-to-end tests
+- Production deployment configuration
+
+IMPLEMENTATION RULES:
+
+1. முதலில் repository structure, README files, docs/requirements-status.md மற்றும் existing code-ஐ படிக்கவும்.
+2. Existing working features-ஐ rewrite செய்யக்கூடாது.
+3. Mock data மூலம் real API functionality-ஐ replace செய்யக்கூடாது.
+4. Local/sample state இருக்கும் இடங்களை கண்டறிந்து persisted API state-க்கு மாற்றவும்.
+5. Existing domain models, endpoints, authorization rules மற்றும் styling conventions-ஐ reuse செய்யவும்.
+6. Customer தனது data-ஐ மட்டுமே access செய்ய வேண்டும்.
+7. Picker மற்றும் Rider தங்களுக்கு assign செய்யப்பட்ட orders-ஐ மட்டுமே update செய்ய வேண்டும்.
+8. Admin/Manager permissions சரியாக enforce செய்ய வேண்டும்.
+9. Invalid order transitions மற்றும் unauthorized requests reject செய்யப்பட வேண்டும்.
+10. Payment success, inventory success அல்லது delivery success-ஐ fabricate செய்யக்கூடாது.
+11. External provider credentials இல்லாவிட்டால் secure configuration placeholder மற்றும் clear integration contract மட்டும் உருவாக்கவும்.
+12. Secrets, passwords அல்லது API keys source code-ல் hardcode செய்யக்கூடாது.
+13. Backend change ஒவ்வொன்றுக்கும் unit/integration tests சேர்க்கவும் அல்லது update செய்யவும்.
+14. Frontend change ஒவ்வொன்றுக்கும் build மற்றும் relevant manual verification செய்யவும்.
+15. Errors, loading states, empty states மற்றும் permission failures சரியாக handle செய்யவும்.
+16. Mobile மற்றும் desktop responsive layout பாதுகாக்கப்பட வேண்டும்.
+17. Accessibility மற்றும் form validation கவனிக்கப்பட வேண்டும்.
+
+WORK ORDER:
+
+Phase 1:
+- Existing backend மற்றும் frontend status audit செய்யவும்.
+- docs/requirements-status.md-ஐ code நிலவரத்துடன் compare செய்யவும்.
+- Broken builds, failing tests மற்றும் incomplete API wiring கண்டறியவும்.
+
+Phase 2:
+- Existing backend APIs-ஐ frontend screens-க்கு connect செய்யவும்.
+- Sample/local state-ஐ real persisted state-ஆக மாற்றவும்.
+- Customer, Picker, Rider, Admin மற்றும் Manager flows முடிக்கவும்.
+
+Phase 3:
+- Replacement, refunds, complaints, support, cancellation, subscription மற்றும் ratings flows முடிக்கவும்.
+- Picker quality, handover, performance மற்றும் shift flows முடிக்கவும்.
+- Rider delivery proof, QR/camera, routing, KYC மற்றும் payout-related UI contracts முடிக்கவும்.
+- Admin மற்றும் Manager audit/detail screens முடிக்கவும்.
+
+Phase 4:
+- Database migrations மற்றும் production configuration சேர்க்கவும்.
+- Integration tests, API tests மற்றும் end-to-end tests சேர்க்கவும்.
+- External integrations-க்கு secure provider adapters உருவாக்கவும்.
+- Deployment documentation update செய்யவும்.
+
+VERIFICATION REQUIREMENTS:
+
+ஒவ்வொரு implementation cycle முடிந்ததும்:
+
+- Backend build இயக்கவும்.
+- Backend tests இயக்கவும்.
+- Frontend build இயக்கவும்.
+- Relevant API tests இயக்கவும்.
+- Role-based flows verify செய்யவும்.
+- Customer → Picker → Rider → Delivered end-to-end flow verify செய்யவும்.
+- Invalid transition மற்றும் unauthorized access tests verify செய்யவும்.
+- Errors இருந்தால் அவற்றை சரிசெய்து மீண்டும் tests இயக்கவும்.
+
+முழுமையாக முடிந்ததாக கூறுவதற்கு முன்:
+
+- All implemented features real API-யுடன் connected ஆக இருக்க வேண்டும்.
+- Critical screens sample data பயன்படுத்தக்கூடாது.
+- Backend tests pass ஆக வேண்டும்.
+- Frontend build pass ஆக வேண்டும்.
+- End-to-end order flow வேலை செய்ய வேண்டும்.
+- Pending external integrations தெளிவாக பட்டியலிடப்பட வேண்டும்.
+- Production credentials இல்லாத features “completed” என்று குறிப்பிடக்கூடாது.
+
+FINAL REPORT FORMAT:
+
+ஒவ்வொரு பணிக்குப் பிறகும் கீழ்கண்ட format-ல் report செய்யவும்:
+
+1. Completed:
+   - மாற்றிய files
+   - Implemented features
+   - API/UI changes
+
+2. Tests:
+   - Backend build result
+   - Backend test result
+   - Frontend build result
+   - Integration/e2e result
+
+3. Pending:
+   - இன்னும் முடியாத features
+   - External credentials தேவைப்படும் integrations
+   - Known limitations
+
+4. Next recommended task:
+   - அடுத்ததாக செய்ய வேண்டிய highest-priority task
+
+முக்கியமாக, வேலை முடிக்காமல் “completed” என்று கூறக்கூடாது. ஒவ்வொரு feature-ஐ code, API, UI மற்றும் tests மூலம் verify செய்த பிறகே completed என்று குறிப்பிட வேண்டும்.

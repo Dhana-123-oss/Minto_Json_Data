@@ -2,6 +2,8 @@
 
 This is the entry point for the Minto grocery ordering and delivery application. Read the guides in order when setting up the project or changing a workflow.
 
+The JewelERP-style [MVP specification pack](../documents/docs/source/minto/start-here.md) links requirements, screen controls, API contracts and acceptance evidence. Start with [MVP 1](../documents/docs/source/minto/mvp1.md) and [coverage](../documents/docs/source/minto/coverage.md). The current release status is [requirements-status.md](requirements-status.md).
+
 | Minto capability | What it covers | Guide |
 |---|---|---|
 | Product overview | Users, roles, business flow, current scope | [Product overview](../documents/docs/source/minto/product-overview.md) |

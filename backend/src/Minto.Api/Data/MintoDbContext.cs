@@ -36,7 +36,7 @@ public sealed class MintoDbContext(DbContextOptions<MintoDbContext> options) : D
     {
         b.Entity<Product>().HasKey(x => x.Id); b.Entity<Product>().Property(x => x.Price).HasPrecision(12, 2);
         b.Entity<InventoryItem>().HasKey(x => x.ProductId); b.Entity<InventoryItem>().Property(x => x.Version).IsConcurrencyToken();
-        b.Entity<Order>().HasKey(x => x.Id); b.Entity<Order>().HasIndex(x => x.IdempotencyKey).IsUnique(); b.Entity<Order>().Property(x => x.Total).HasPrecision(12, 2); b.Entity<Order>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.OrderId);
+        b.Entity<Order>().HasKey(x => x.Id); b.Entity<Order>().HasIndex(x => new { x.CustomerId, x.IdempotencyKey }).IsUnique(); b.Entity<Order>().Property(x => x.Total).HasPrecision(12, 2); b.Entity<Order>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.OrderId);
         b.Entity<OrderLine>().HasKey(x => x.Id); b.Entity<OrderLine>().Property(x => x.UnitPrice).HasPrecision(12, 2);
         b.Entity<Cart>().HasKey(x => x.Id); b.Entity<Cart>().HasIndex(x => x.CustomerId).IsUnique(); b.Entity<Cart>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CartId);
         b.Entity<CartLine>().HasKey(x => x.Id); b.Entity<CartLine>().HasIndex(x => new { x.CartId, x.ProductId }).IsUnique();

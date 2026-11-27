@@ -35,6 +35,22 @@ builder.Services.AddHostedService<OutboxPublisher>();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddHealthChecks().AddCheck("api", () => Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult.Healthy());
 var app = builder.Build();
+app.Use(async (context, next) =>
+{
+    try { await next(context); }
+    catch (Exception exception) when (!context.Response.HasStarted && exception is ArgumentException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException)
+    {
+        var status = exception switch
+        {
+            UnauthorizedAccessException => StatusCodes.Status403Forbidden,
+            KeyNotFoundException => StatusCodes.Status404NotFound,
+            ArgumentException => StatusCodes.Status400BadRequest,
+            _ => StatusCodes.Status409Conflict
+        };
+        await Results.Problem(statusCode: status, title: status == 403 ? "Access denied" : "Request rejected",
+            detail: app.Environment.IsDevelopment() ? exception.Message : null).ExecuteAsync(context);
+    }
+});
 app.UseCors();
 app.UseAuthentication(); app.UseAuthorization();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
@@ -43,6 +59,7 @@ app.MapOperationsEndpoints();
 app.MapIdentityEndpoints();
 app.MapHub<TrackingHub>("/hubs/tracking");
 app.MapFeatureEndpoints();
+app.MapWorkspaceEndpoints();
 app.MapHealthChecks("/health");
 using (var scope = app.Services.CreateScope()) { var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>(); await db.Database.EnsureCreatedAsync(); await Seed.SeedAsync(db); }
 app.Run();

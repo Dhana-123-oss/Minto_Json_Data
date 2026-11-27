@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using Minto.Api.Commerce.Orders;
 using Minto.Api.Data;
 using Minto.Api.Domain;
@@ -14,7 +15,13 @@ public static class ListRiderQueue
         group.MapGet("/queue", HandleAsync).WithName("ListRiderQueue").Produces<OrderResponse[]>(); return group;
     }
 
-    private static async Task<IResult> HandleAsync(MintoDbContext db, CancellationToken ct) => Results.Ok((await db.Orders.Include(order => order.Lines)
-        .Where(order => order.Status == OrderStatus.ReadyForPickup || order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted)
-        .OrderBy(order => order.CreatedAt).ToArrayAsync(ct)).Select(OrderResponse.From).ToArray());
+    private static async Task<IResult> HandleAsync(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var actor = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        var admin = user.IsInRole("Admin");
+        return Results.Ok((await db.Orders.Include(order => order.Lines)
+            .Where(order => (order.Status == OrderStatus.ReadyForPickup || order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted || order.Status == OrderStatus.OutForDelivery)
+                && (admin || order.RiderId == actor || (order.Status == OrderStatus.ReadyForPickup && order.RiderId == null)))
+            .OrderBy(order => order.CreatedAt).ToArrayAsync(ct)).Select(OrderResponse.From).ToArray());
+    }
 }

@@ -2,6 +2,43 @@
 
 Status meanings: **Implemented** means a persisted API and client path exists; **Partial** means some API/UI exists but a production integration or remaining screen wiring is needed; **Pending** means the capability is not yet complete.
 
+## Verification update — 27 November 2026
+
+The four-phase implementation request is **not complete**. The older inventory below describes available contracts, not certification that every screen or production path works. This audit found local-success fallbacks and authorization gaps despite earlier implementation claims.
+
+### Implemented in this cycle
+
+- Customer catalogue, cart and order history initialize from authenticated API responses instead of browser-cached/sample business records. Failed cart/wishlist mutations preserve the last confirmed state and display an error. Account loading has a visible loading/error state and refresh control.
+- Failed checkout no longer constructs a `LOCAL-*` Placed order or clears the cart. Retries within the mounted checkout use the same idempotency key and request payload. Checkout exposes COD only until a payment provider is connected; unsupported checkout surcharges/extras were removed from the payable total and controls.
+- Customer order history exposes cancellation for Placed/Picking orders through the existing cancellation API.
+- Manager product save/delete failures no longer report local success or remove records from the screen.
+- Admin dashboard orders, people, inventory, complaints, notifications and report totals use API records, including empty results. Refresh performs real requests. Failed KYC approval, rider status, stock and complaint actions retain their previous displayed state. Secondary order-detail, picker-detail and add-inventory actions still require work.
+- Picker queue starts empty instead of showing sample orders. Failed shift booking no longer reports success. Other picker profile/shift/workflow sample UI remains partial.
+- Rider delivery-order list and detail actions call the transition API for assignment, acceptance, verified pickup and delivery. Delivery submits customer OTP proof before requesting Delivered. The scanner and wallet screens explain unavailable integrations instead of simulating scans or money movement. Other rider earnings/finance/onboarding screens remain partial.
+- Removed the customer-accessible generic transition route. Operational routes enforce role restrictions; transition handlers enforce staff ownership, initial assignment, required pickup codes, delivery proof and online-payment confirmation.
+- Picker queues include Picked/Packed; rider queues include OutForDelivery. Staff queues exclude orders assigned to other staff; admins retain queue visibility.
+- Checkout idempotency lookup and the EF unique index are scoped to customer plus key. All order lines are validated before stock is mutated; inactive products are rejected and duplicate product quantities are aggregated. Inventory version is advanced during reservation.
+- Domain request errors return HTTP 400/403/404/409 rather than unhandled 500 responses.
+- Added HTTP integration tests with `WebApplicationFactory`. Updated Microsoft.OpenApi to 2.7.5 to resolve the NuGet-reported vulnerability; Swagger generation has a compatibility test.
+
+### Verification performed
+
+- Backend build succeeded; final test run: **13 passed, 0 failed**. Includes HTTP Customer → Picker → Rider → Delivered, role rejection, staff ownership, invalid transitions, pickup verification, delivery proof, unpaid online delivery rejection, queue visibility, idempotent retry, customer-scoped keys and failed-order inventory invariants.
+- Frontend production build succeeded.
+- Browser checks against local Development API: customer login, API catalogue/cart, COD checkout, cancellation, visible cart-update failure with the API stopped; admin empty dashboard, persisted rider list/report totals and manager catalogue/branches.
+- The complete role workflow was exercised through HTTP tests, **not** a full browser automation suite. Rider changes and picker failure paths are build-verified, not fully browser-verified. Mobile/desktop breakpoint coverage remains incomplete.
+- Tests use EF InMemory. They do not establish PostgreSQL transactional/concurrency behavior or durability across process restarts.
+
+### Highest-priority remaining internal work
+
+- Production hardening: development identity endpoints/accounts, JWT/database fallbacks, startup seeding/EnsureCreated, CORS and Keycloak settings require review before deployment. Do not deploy the current development configuration.
+- Add and validate PostgreSQL migrations, including the changed customer/idempotency composite unique index, before using an existing relational database. Testcontainers and concurrent checkout/assignment tests remain pending.
+- Finish picker persisted store/shift/profile/performance/checklist/quality/handover screens; remove the separate sample workflow panel and inferred barcode/quality confirmations.
+- Finish rider onboarding verification, real KYC documents, earnings/finance screens, availability errors, COD collection reconciliation and routing/call/chat contracts. Some remaining screens still contain sample values.
+- Finish customer address persistence/error handling, per-order rating selection, explicit replacement/refund/support/subscription screens and payment-record deduplication. Retry keys currently do not survive a page reload.
+- Finish admin order detail, picker performance, real inventory-create navigation and comprehensive loading/empty/error states; define authorized manager audit visibility and implement its detail UI.
+- Add repeatable browser E2E tests, responsive/accessibility verification and production deployment checks. Full four-phase completion is not claimed.
+
 ## Implemented or substantially implemented
 
 - Picker queue, order transitions, persisted item checklist, barcode mismatch rejection, persisted quality check on completion, priority/deadline/order assignment fields.

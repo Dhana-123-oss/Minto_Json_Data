@@ -49,6 +49,38 @@ public sealed class OrderCreationTests
         Assert.Equal(3, await db.Inventory.Where(x => x.ProductId == product.Id).Select(x => x.Available).SingleAsync());
     }
 
+    [Fact]
+    public async Task Idempotency_keys_are_scoped_to_the_customer()
+    {
+        await using var db = NewDb();
+        var product = new Product { Name = "Bread", Category = "Bakery", Price = 30m, IsActive = true };
+        db.Products.Add(product);
+        db.Inventory.Add(new InventoryItem { ProductId = product.Id, Available = 4 });
+        await db.SaveChangesAsync();
+        var request = new CreateOrderRequest("12 Minto Street", "COD", [new CreateOrderLine(product.Id, 1)]);
+        var first = await new CreateOrderHandler(db).Handle(new(request, "customer-1", "shared-key"), CancellationToken.None);
+        var second = await new CreateOrderHandler(db).Handle(new(request, "customer-2", "shared-key"), CancellationToken.None);
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal("customer-2", second.CustomerId);
+        Assert.Equal(2, (await db.Inventory.SingleAsync()).Available);
+    }
+
+    [Fact]
+    public async Task Invalid_later_line_leaves_inventory_and_cart_unchanged()
+    {
+        await using var db = NewDb();
+        var product = new Product { Name = "Bread", Category = "Bakery", Price = 30m, IsActive = true };
+        db.Products.Add(product);
+        db.Inventory.Add(new InventoryItem { ProductId = product.Id, Available = 4 });
+        await db.SaveChangesAsync();
+        var request = new CreateOrderRequest("12 Minto Street", "COD", [new CreateOrderLine(product.Id, 1), new CreateOrderLine(Guid.NewGuid(), 1)]);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => new CreateOrderHandler(db).Handle(new(request, "customer-1", null), CancellationToken.None));
+        await db.SaveChangesAsync();
+        Assert.Empty(await db.Orders.ToListAsync());
+        Assert.Equal(4, (await db.Inventory.SingleAsync()).Available);
+        Assert.Equal(0, (await db.Inventory.SingleAsync()).Reserved);
+    }
+
     private static MintoDbContext NewDb() => new(new DbContextOptionsBuilder<MintoDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 }
