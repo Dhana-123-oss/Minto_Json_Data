@@ -23,13 +23,14 @@ public static class IdentityEndpoints
         return app;
     }
 
-    private static async Task<IResult> LoginAsync(LoginRequest request, IConfiguration configuration, MintoDbContext db, HttpContext http)
+    private static async Task<IResult> LoginAsync(LoginRequest request, IConfiguration configuration, IWebHostEnvironment environment, MintoDbContext db, HttpContext http)
     {
+        if (!environment.IsDevelopment()) return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Development login is disabled", detail: "Configure the production identity provider before accepting logins.");
         var user = DevUsers.All.FirstOrDefault(candidate => candidate.Email.Equals(request.Email, StringComparison.OrdinalIgnoreCase) && candidate.Password == request.Password);
         if (user is null) return Results.Unauthorized();
         db.LoginHistory.Add(new Domain.LoginHistory { UserId = user.Id, IpAddress = http.Connection.RemoteIpAddress?.ToString() });
         await db.SaveChangesAsync();
-        var key = configuration["Jwt:SigningKey"] ?? "minto-development-signing-key-change-in-production-32chars";
+        var key = Infrastructure.RuntimeConfiguration.GetJwtSigningKey(configuration, environment);
         var claims = new[] { new Claim(ClaimTypes.NameIdentifier, user.Id), new Claim(ClaimTypes.Email, user.Email), new Claim(ClaimTypes.Role, user.Role), new Claim("name", user.Name) };
         var credentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256);
         var token = new JwtSecurityToken("minto", "minto-api", claims, expires: DateTime.UtcNow.AddHours(8), signingCredentials: credentials);
@@ -38,26 +39,28 @@ public static class IdentityEndpoints
 
     private static async Task<IResult> RequestOtpAsync(OtpRequest request, MintoDbContext db, IWebHostEnvironment environment, CancellationToken ct)
     {
+        if (!environment.IsDevelopment()) return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "OTP provider is not configured");
         var phone = new string(request.Phone.Where(char.IsDigit).ToArray());
         var user = DevUsers.All.FirstOrDefault(x => x.Phone == phone);
         if (user is null) return Results.NotFound(new { error = "No Minto account is registered for this mobile number." });
-        var challenge = new OtpChallenge { Phone = phone, UserId = user.Id, Code = environment.IsDevelopment() ? "123456" : Random.Shared.Next(100000, 999999).ToString(), ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5) };
+        var challenge = new OtpChallenge { Phone = phone, UserId = user.Id, Code = "123456", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5) };
         db.OtpChallenges.Add(challenge); await db.SaveChangesAsync(ct);
-        return Results.Ok(new { challengeId = challenge.Id, expiresAt = challenge.ExpiresAt, demoCode = environment.IsDevelopment() ? challenge.Code : null });
+        return Results.Ok(new { challengeId = challenge.Id, expiresAt = challenge.ExpiresAt, demoCode = challenge.Code });
     }
 
-    private static async Task<IResult> VerifyOtpAsync(OtpVerifyRequest request, IConfiguration configuration, MintoDbContext db, CancellationToken ct)
+    private static async Task<IResult> VerifyOtpAsync(OtpVerifyRequest request, IConfiguration configuration, IWebHostEnvironment environment, MintoDbContext db, CancellationToken ct)
     {
+        if (!environment.IsDevelopment()) return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "OTP provider is not configured");
         var challenge = await db.OtpChallenges.SingleOrDefaultAsync(x => x.Id == request.ChallengeId && !x.Used && x.ExpiresAt > DateTimeOffset.UtcNow, ct);
         if (challenge is null || challenge.Code != request.Code) return Results.Unauthorized();
         challenge.Used = true; await db.SaveChangesAsync(ct);
-        var user = DevUsers.All.Single(x => x.Id == challenge.UserId); var token = CreateToken(user, configuration);
+        var user = DevUsers.All.Single(x => x.Id == challenge.UserId); var token = CreateToken(user, configuration, environment);
         return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(token), user.Id, user.Name, user.Email, user.Role));
     }
 
-    private static JwtSecurityToken CreateToken(DevUser user, IConfiguration configuration)
+    private static JwtSecurityToken CreateToken(DevUser user, IConfiguration configuration, IWebHostEnvironment environment)
     {
-        var key = configuration["Jwt:SigningKey"] ?? "minto-development-signing-key-change-in-production-32chars";
+        var key = Infrastructure.RuntimeConfiguration.GetJwtSigningKey(configuration, environment);
         var claims = new[] { new Claim(ClaimTypes.NameIdentifier, user.Id), new Claim(ClaimTypes.Email, user.Email), new Claim(ClaimTypes.Role, user.Role), new Claim("name", user.Name) };
         var credentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256);
         return new JwtSecurityToken("minto", "minto-api", claims, expires: DateTime.UtcNow.AddHours(8), signingCredentials: credentials);

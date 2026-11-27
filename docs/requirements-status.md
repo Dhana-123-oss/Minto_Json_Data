@@ -8,6 +8,8 @@ The four-phase implementation request is **not complete**. The older inventory b
 
 ### Implemented in this cycle
 
+- Production API startup now fails closed unless PostgreSQL, explicit authentication configuration, and restricted HTTPS CORS origins are supplied. Keycloak metadata requires HTTPS outside Development; the default development JWT key is local-only. Seeded password/OTP endpoints are disabled outside Development; startup does not seed demo records or call `EnsureCreated` in production and requires migrations instead. Configuration guard tests cover missing settings, insecure authorities/origins and valid production settings. This is hardening groundwork, not production readiness: no EF migrations or production identity flow are present, so production startup remains deliberately blocked.
+
 - Customer catalogue, cart and order history initialize from authenticated API responses instead of browser-cached/sample business records. Failed cart/wishlist mutations preserve the last confirmed state and display an error. Account loading has a visible loading/error state and refresh control.
 - Failed checkout no longer constructs a `LOCAL-*` Placed order or clears the cart. Retries within the mounted checkout use the same idempotency key and request payload. Checkout exposes COD only until a payment provider is connected; unsupported checkout surcharges/extras were removed from the payable total and controls.
 - Customer order history exposes cancellation for Placed/Picking orders through the existing cancellation API.
@@ -23,15 +25,15 @@ The four-phase implementation request is **not complete**. The older inventory b
 
 ### Verification performed
 
-- Backend build succeeded; final test run: **13 passed, 0 failed**. Includes HTTP Customer → Picker → Rider → Delivered, role rejection, staff ownership, invalid transitions, pickup verification, delivery proof, unpaid online delivery rejection, queue visibility, idempotent retry, customer-scoped keys and failed-order inventory invariants.
-- Frontend production build succeeded.
+- Backend build succeeded with **0 warnings, 0 errors** using an isolated temporary output directory (the default output is locked by already-running local API processes); final backend suite: **24 passed, 0 failed**. Includes existing HTTP Customer → Picker → Rider → Delivered, role rejection, staff ownership, invalid transitions, pickup verification, delivery proof, unpaid online delivery rejection, queue visibility, idempotent retry, customer-scoped keys and inventory invariants, plus production configuration and migration-gate tests.
+- Frontend production build succeeded (`npm run build`, Vite 8.3.2).
 - Browser checks against local Development API: customer login, API catalogue/cart, COD checkout, cancellation, visible cart-update failure with the API stopped; admin empty dashboard, persisted rider list/report totals and manager catalogue/branches.
 - The complete role workflow was exercised through HTTP tests, **not** a full browser automation suite. Rider changes and picker failure paths are build-verified, not fully browser-verified. Mobile/desktop breakpoint coverage remains incomplete.
 - Tests use EF InMemory. They do not establish PostgreSQL transactional/concurrency behavior or durability across process restarts.
 
 ### Highest-priority remaining internal work
 
-- Production hardening: development identity endpoints/accounts, JWT/database fallbacks, startup seeding/EnsureCreated, CORS and Keycloak settings require review before deployment. Do not deploy the current development configuration.
+- Production hardening groundwork added: development login/OTP blocked outside Development; JWT/database fallbacks removed; CORS restricted; Keycloak HTTPS enforced; production startup requires migrations and does not seed demo records. Still **do not deploy**: no reviewed EF migrations or production identity login flow exist, and deployment secrets/provider settings are not provisioned.
 - Add and validate PostgreSQL migrations, including the changed customer/idempotency composite unique index, before using an existing relational database. Testcontainers and concurrent checkout/assignment tests remain pending.
 - Finish picker persisted store/shift/profile/performance/checklist/quality/handover screens; remove the separate sample workflow panel and inferred barcode/quality confirmations.
 - Finish rider onboarding verification, real KYC documents, earnings/finance screens, availability errors, COD collection reconciliation and routing/call/chat contracts. Some remaining screens still contain sample values.
