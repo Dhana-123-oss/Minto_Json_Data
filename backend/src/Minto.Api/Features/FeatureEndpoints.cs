@@ -34,6 +34,7 @@ public static class FeatureEndpoints
         g.MapPost("/refunds/{id:guid}/review", ReviewRefund);
         g.MapGet("/shifts", ListShifts); g.MapPost("/shifts", CreateShift); g.MapPost("/shifts/{id:guid}/attendance", Attendance);
         g.MapGet("/riders/me/finance", RiderFinance);
+        g.MapGet("/gigs", ListAdminGigs); g.MapPost("/gigs", CreateGig);
         g.MapGet("/riders/me/gigs", ListRiderGigs);
         g.MapPost("/riders/me/gigs/{slotId:guid}/book", BookRiderGig);
         g.MapPost("/riders/me/gigs/{slotId:guid}/cancel", CancelRiderGig);
@@ -200,6 +201,22 @@ public static class FeatureEndpoints
     private static async Task<IResult> CreateShift(ShiftBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { var selfBooking = user.IsInRole("Picker") && body.Role.Equals("Picker", StringComparison.OrdinalIgnoreCase) && body.StaffId == Actor(user); if (!IsAdmin(user) && !user.IsInRole("Manager") && !selfBooking) return Results.Forbid(); var s = new StaffShift { StaffId = body.StaffId, Role = body.Role, StoreId = body.StoreId, StartsAt = body.StartsAt, EndsAt = body.EndsAt }; db.StaffShifts.Add(s); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/shifts/{s.Id}", s); }
     private static async Task<IResult> ListShifts(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => IsAdmin(user) || user.IsInRole("Manager") ? Results.Ok(await db.StaffShifts.OrderByDescending(x => x.StartsAt).ToListAsync(ct)) : Results.Ok(await db.StaffShifts.Where(x => x.StaffId == Actor(user)).OrderByDescending(x => x.StartsAt).ToListAsync(ct));
     private static async Task<IResult> Attendance(Guid id, AttendanceBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { var s = await db.StaffShifts.FindAsync([id], ct); if (s is null) return Results.NotFound(); if (s.StaffId != Actor(user) && !IsAdmin(user) && !user.IsInRole("Manager")) return Results.Forbid(); s.Status = body.Status; if (body.Status == AttendanceStatus.CheckedIn && s.StartsAt > DateTimeOffset.UtcNow) s.StartsAt = DateTimeOffset.UtcNow; if (body.Status == AttendanceStatus.CheckedOut) s.EndsAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(ct); return Results.Ok(s); }
+    private static async Task<IResult> ListAdminGigs(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!IsAdmin(user)) return Results.Forbid();
+        return Results.Ok(await db.RiderGigSlots.OrderByDescending(x => x.StartsAt).ToListAsync(ct));
+    }
+    private static async Task<IResult> CreateGig(GigBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!IsAdmin(user)) return Results.Forbid();
+        if (string.IsNullOrWhiteSpace(body.Title) || string.IsNullOrWhiteSpace(body.Area)) return Results.BadRequest(new { error = "Gig title and area are required." });
+        if (body.StartsAt >= body.EndsAt) return Results.BadRequest(new { error = "Gig end time must be after its start time." });
+        if (body.MinimumHourlyPay < 0 || body.MaximumHourlyPay < body.MinimumHourlyPay) return Results.BadRequest(new { error = "Enter a valid hourly pay range." });
+        if (body.Incentive < 0 || body.ExtraCharge < 0) return Results.BadRequest(new { error = "Optional amounts cannot be negative." });
+        var gig = new RiderGigSlot { Title = body.Title.Trim(), Area = body.Area.Trim(), StartsAt = body.StartsAt, EndsAt = body.EndsAt, MinimumHourlyPay = body.MinimumHourlyPay, MaximumHourlyPay = body.MaximumHourlyPay, Incentive = body.Incentive, ExtraCharge = body.ExtraCharge, Note = string.IsNullOrWhiteSpace(body.Note) ? null : body.Note.Trim() };
+        db.RiderGigSlots.Add(gig); await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/v1/features/gigs/{gig.Id}", gig);
+    }
     private static async Task<IResult> ListRiderGigs(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
     {
         if (!user.IsInRole("Rider")) return Results.Forbid();
@@ -352,6 +369,7 @@ public sealed record PickerShiftBody(bool Online, string StoreId);
 public sealed record ComplaintBody(Guid OrderId, string Type, string Description);
 public sealed record RefundBody(Guid OrderId, Guid? ComplaintId, decimal Amount);
 public sealed record ShiftBody(string StaffId, string Role, string StoreId, DateTimeOffset StartsAt, DateTimeOffset EndsAt);
+public sealed record GigBody(string Title, string Area, DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal MinimumHourlyPay, decimal MaximumHourlyPay, decimal? Incentive = null, decimal? ExtraCharge = null, string? Note = null);
 public sealed record AttendanceBody(AttendanceStatus Status);
 public sealed record SettlementBody(string RiderId, decimal ExpectedAmount, decimal CollectedAmount, string? StoreId = null);
 public sealed record CouponBody(string Code, decimal Amount, decimal MinimumOrderValue, DateTimeOffset ExpiresAt);
