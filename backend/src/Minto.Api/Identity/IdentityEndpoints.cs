@@ -41,9 +41,17 @@ public static class IdentityEndpoints
     {
         if (!environment.IsDevelopment()) return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "OTP provider is not configured");
         var phone = new string(request.Phone.Where(char.IsDigit).ToArray());
+        if (phone.Length != 10) return Results.BadRequest(new { error = "Enter a valid 10-digit mobile number." });
         var user = DevUsers.All.FirstOrDefault(x => x.Phone == phone);
-        if (user is null) return Results.NotFound(new { error = "No Minto account is registered for this mobile number." });
-        var challenge = new OtpChallenge { Phone = phone, UserId = user.Id, Code = "123456", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5) };
+        var rider = user is null ? await db.Riders.SingleOrDefaultAsync(x => x.Phone == phone, ct) : null;
+        if (user is null && rider is null)
+        {
+            // Development onboarding creates a pending rider profile before verifying its phone.
+            rider = new RiderProfile { Id = $"rider-{Guid.NewGuid():N}", Name = "New Rider", Phone = phone, Vehicle = "" };
+            db.Riders.Add(rider);
+            await db.SaveChangesAsync(ct);
+        }
+        var challenge = new OtpChallenge { Phone = phone, UserId = user?.Id ?? rider!.Id, Code = "123456", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5) };
         db.OtpChallenges.Add(challenge); await db.SaveChangesAsync(ct);
         return Results.Ok(new { challengeId = challenge.Id, expiresAt = challenge.ExpiresAt, demoCode = challenge.Code });
     }
@@ -54,8 +62,19 @@ public static class IdentityEndpoints
         var challenge = await db.OtpChallenges.SingleOrDefaultAsync(x => x.Id == request.ChallengeId && !x.Used && x.ExpiresAt > DateTimeOffset.UtcNow, ct);
         if (challenge is null || challenge.Code != request.Code) return Results.Unauthorized();
         challenge.Used = true; await db.SaveChangesAsync(ct);
-        var user = DevUsers.All.Single(x => x.Id == challenge.UserId); var token = CreateToken(user, configuration, environment);
-        return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(token), user.Id, user.Name, user.Email, user.Role));
+        var user = DevUsers.All.SingleOrDefault(x => x.Id == challenge.UserId);
+        if (user is not null)
+        {
+            var token = CreateToken(user, configuration, environment);
+            return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(token), user.Id, user.Name, user.Email, user.Role));
+        }
+        var rider = await db.Riders.FindAsync([challenge.UserId], ct);
+        if (rider is null) return Results.Unauthorized();
+        var key = Infrastructure.RuntimeConfiguration.GetJwtSigningKey(configuration, environment);
+        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, rider.Id), new Claim(ClaimTypes.Email, $"{rider.Id}@rider.minto.local"), new Claim(ClaimTypes.Role, "Rider"), new Claim("name", rider.Name) };
+        var credentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256);
+        var riderToken = new JwtSecurityToken("minto", "minto-api", claims, expires: DateTime.UtcNow.AddHours(8), signingCredentials: credentials);
+        return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(riderToken), rider.Id, rider.Name, $"{rider.Id}@rider.minto.local", "Rider"));
     }
 
     private static JwtSecurityToken CreateToken(DevUser user, IConfiguration configuration, IWebHostEnvironment environment)
