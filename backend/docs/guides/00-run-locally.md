@@ -8,7 +8,7 @@
 
 ## Start the API
 
-From `MintoNew`:
+From the workspace root `D:\Minto`:
 
 ```powershell
 dotnet run --project backend/src/Minto.Api --urls http://localhost:5080
@@ -27,8 +27,8 @@ RabbitMQ and Keycloak become active integrations only when their configuration v
 ## Validate the backend
 
 ```powershell
-dotnet build backend/src/Minto.Api/Minto.Api.csproj
-dotnet test backend/tests/Minto.Api.Tests/Minto.Api.Tests.csproj
+dotnet build backend/Minto.sln
+dotnet test backend/Minto.sln
 ```
 
 ## Troubleshooting

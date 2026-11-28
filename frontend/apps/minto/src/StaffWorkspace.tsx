@@ -21,6 +21,7 @@ export function StaffWorkspace({ role, onLogout }: { role: 'picker' | 'rider'; o
     const [items, setItems] = useState<Item[]>([]);
     const [details, setDetails] = useState<Details | null>(null);
     const [codes, setCodes] = useState<Record<string, string>>({});
+    const [pickQuantities, setPickQuantities] = useState<Record<string, string>>({});
     const [pickup, setPickup] = useState('');
     const [otp, setOtp] = useState('');
     const [quality, setQuality] = useState({ freshnessPassed: false, damageFree: false, packingComplete: false });
@@ -53,17 +54,30 @@ export function StaffWorkspace({ role, onLogout }: { role: 'picker' | 'rider'; o
         try {
             const value = await request<Details>(`/features/orders/${id}/details`); setDetails(value);
             setQuality({ freshnessPassed: value.quality?.freshnessPassed || false, damageFree: value.quality?.damageFree || false, packingComplete: value.quality?.packingComplete || false });
-            if (role === 'picker') setItems(await request<Item[]>(`/features/orders/${id}/picking-checklist`));
+            if (role === 'picker') {
+                const checklist = await request<Item[]>(`/features/orders/${id}/picking-checklist`);
+                setItems(checklist);
+                setPickQuantities(Object.fromEntries(checklist.map(item => [item.id, String(Math.max(0, item.quantity - item.picked))])));
+            }
         } catch (e) { setError((e as Error).message); }
     }
     useEffect(() => { void load(); }, [role]);
-    useEffect(() => { setCodes({}); setPickup(''); setOtp(''); if (selected) void loadDetails(selected); }, [selected]);
+    useEffect(() => { setCodes({}); setPickQuantities({}); setPickup(''); setOtp(''); if (selected) void loadDetails(selected); }, [selected]);
     async function run(work: () => Promise<unknown>, success: string) {
         if (locked.current) return;
         locked.current = true; setBusy(true); setError(''); setNotice('');
         try { await work(); setNotice(success); await load(); if (selected) await loadDetails(selected); }
         catch (e) { setError((e as Error).message); }
         finally { locked.current = false; setBusy(false); }
+    }
+    async function copyDemoBarcode(item: Item) {
+        setCodes(current => ({ ...current, [item.id]: item.barcode }));
+        try {
+            await navigator.clipboard.writeText(item.barcode);
+            setNotice('Demo barcode copied and filled in.');
+        } catch {
+            setNotice('Demo barcode filled in. Clipboard access is unavailable in this browser.');
+        }
     }
     async function advance() {
         if (!order) return;
@@ -89,7 +103,7 @@ export function StaffWorkspace({ role, onLogout }: { role: 'picker' | 'rider'; o
             <div className="mvp-stats"><article><span>Ready for action</span><strong>{orders.length}</strong><small>Orders in your queue</small></article><article><span>Delivered by you</span><strong>{overview?.completedOrders ?? '—'}</strong><small>Recorded completions</small></article><article className="mvp-stat-accent"><span>Availability</span><strong>{online ? 'Online' : 'Offline'}</strong><small>Manage your availability below</small></article></div>
             {tab === 'queue' && <div className="mvp-split"><section className="mvp-card"><div className="mvp-section-heading"><h2>Order queue</h2><span className="mvp-badge">{orders.length} orders</span></div>{!orders.length && !loading && <div className="mvp-empty"><PackageCheck size={36} /><h3>You’re all caught up</h3><p>New orders will appear here. Refresh to check for work.</p></div>}{orders.map(item => <button className={`mvp-order ${selected === item.id ? 'selected' : ''}`} onClick={() => setSelected(item.id)} key={item.id}><span><b>#{item.id.slice(-8).toUpperCase()}</b><small>{item.lines.length} items · {money(item.total)}</small><small>{item.address}</small></span><span className="mvp-badge">{label(item.status)}</span></button>)}</section>
                 <section className="mvp-card">{!order ? <div className="mvp-empty"><ClipboardCheck size={38} /><h2>Make the next order count.</h2><p>Select an order to see its items, checks and next action.</p></div> : <><div className="mvp-section-heading"><h2>Order #{order.id.slice(-8)}</h2><span className="mvp-badge">{label(order.status)}</span></div><p><MapPin size={16} /> {order.address}</p><p>{order.paymentMethod} · {money(order.total)}</p>
-                    {role === 'picker' ? <><h3>Item verification</h3>{items.map(item => <div className="mvp-item" key={item.id}><b>{item.productName} <span>× {item.quantity}</span></b><small>{item.picked} of {item.quantity} verified</small>{order.status === 'Picking' && <div className="mvp-inline"><input aria-label={`Barcode for ${item.productName}`} placeholder="Enter the product barcode" value={codes[item.id] || ''} onChange={event => setCodes(current => ({ ...current, [item.id]: event.target.value }))} /><button disabled={busy || !codes[item.id]} onClick={() => void run(() => request(`/features/orders/${order.id}/pick-items/${item.id}`, { barcode: codes[item.id], quantity: item.quantity }), 'Item verified and saved.')}>Verify item</button></div>}</div>)}
+                    {role === 'picker' ? <><h3>Item verification</h3>{items.map(item => <div className="mvp-item" key={item.id}><b>{item.productName} <span>× {item.quantity}</span></b><small>{item.picked} of {item.quantity} verified</small>{order.status === 'Picking' && item.picked < item.quantity && <div className="mvp-inline mvp-pick-controls"><input aria-label={`Barcode for ${item.productName}`} placeholder="Enter the product barcode" value={codes[item.id] || ''} onChange={event => setCodes(current => ({ ...current, [item.id]: event.target.value }))} /><button type="button" disabled={busy} onClick={() => void copyDemoBarcode(item)}>Copy demo code</button><input aria-label={`Quantity to verify for ${item.productName}`} type="number" inputMode="numeric" min={1} max={item.quantity - item.picked} step="1" value={pickQuantities[item.id] ?? String(item.quantity)} onChange={event => setPickQuantities(current => ({ ...current, [item.id]: event.target.value }))} /><button disabled={busy || !codes[item.id]?.trim() || !Number.isInteger(Number(pickQuantities[item.id])) || Number(pickQuantities[item.id]) < 1 || Number(pickQuantities[item.id]) > item.quantity - item.picked} onClick={() => void run(() => request(`/features/orders/${order.id}/pick-items/${item.id}`, { barcode: codes[item.id], quantity: Number(pickQuantities[item.id]) }), 'Item quantity verified and saved.')}>Verify item</button></div>}</div>)}
                         {order.status === 'Picking' && <details className="mvp-disclosure"><summary>Item unavailable? Propose a replacement</summary><label>Ordered item<select value={replacementLine} onChange={e => setReplacementLine(e.target.value)}><option value="">Select item</option>{items.map(item => <option key={item.id} value={item.id}>{item.productName}</option>)}</select></label><label>Replacement<select value={replacementProduct} onChange={e => setReplacementProduct(e.target.value)}><option value="">Select product</option>{products.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Reason<input value={reason} onChange={e => setReason(e.target.value)} /></label><button disabled={busy || !replacementLine || !replacementProduct || !reason.trim()} onClick={() => void run(() => request(`/features/orders/${order.id}/replacements`, { orderLineId: replacementLine, replacementProductId: replacementProduct, reason }), 'Replacement proposal sent to the customer.')}>Send proposal</button></details>}
                         {['Picked', 'Packed'].includes(order.status) && <fieldset className="mvp-checks"><legend>Packing quality</legend>{([['freshnessPassed', 'Freshness checked'], ['damageFree', 'Items are undamaged'], ['packingComplete', 'Packing is complete']] as const).map(([key, title]) => <label key={key}><input type="checkbox" checked={quality[key]} onChange={e => setQuality(current => ({ ...current, [key]: e.target.checked }))} />{title}</label>)}<button disabled={busy || !Object.values(quality).every(Boolean)} onClick={() => void run(() => request(`/features/orders/${order.id}/quality-check`, quality), 'Quality check recorded.')}>Save quality check</button></fieldset>}
                     </> : <><ul className="mvp-line-list">{order.lines.map(item => <li key={item.productId}>{item.productName}<b>× {item.quantity}</b></li>)}</ul>{order.status === 'Accepted' && <label>Pickup OTP<input inputMode="numeric" autoComplete="off" value={pickup} onChange={e => setPickup(e.target.value)} placeholder="Ask the picker for the code" /></label>}{order.status === 'OutForDelivery' && <><label>Customer delivery OTP<input inputMode="numeric" autoComplete="off" value={otp} onChange={e => setOtp(e.target.value)} placeholder="Ask the customer at the doorstep" /></label><button className="mvp-secondary" disabled={busy} onClick={shareLocation}>Share current location</button></>}</>}

@@ -22,6 +22,6 @@ public static class ListRiderQueue
         return Results.Ok((await db.Orders.Include(order => order.Lines)
             .Where(order => (order.Status == OrderStatus.ReadyForPickup || order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted || order.Status == OrderStatus.OutForDelivery)
                 && (admin || order.RiderId == actor || (order.Status == OrderStatus.ReadyForPickup && order.RiderId == null)))
-            .OrderBy(order => order.CreatedAt).ToArrayAsync(ct)).Select(OrderResponse.From).ToArray());
+            .OrderBy(order => order.CreatedAt).ToArrayAsync(ct)).Select(order => OrderResponse.From(order) with { PickupCode = null }).ToArray());
     }
 }

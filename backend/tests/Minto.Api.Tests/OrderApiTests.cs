@@ -28,12 +28,12 @@ public sealed class OrderApiTests
         return client;
     }
 
-    private static async Task<Guid> Create(HttpClient customer, string? key = null)
+    private static async Task<Guid> Create(HttpClient customer, string? key = null, int quantity = 1)
     {
         var products = await customer.GetFromJsonAsync<JsonElement>("/api/v1/commerce/products");
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/commerce/orders")
         {
-            Content = JsonContent.Create(new { address = "12 Test Street", paymentMethod = "COD", lines = new[] { new { productId = products[0].GetProperty("id").GetGuid(), quantity = 1 } } })
+            Content = JsonContent.Create(new { address = "12 Test Street", paymentMethod = "COD", lines = new[] { new { productId = products[0].GetProperty("id").GetGuid(), quantity } } })
         };
         if (key is not null) request.Headers.Add("Idempotency-Key", key);
         var response = await customer.SendAsync(request);
@@ -43,6 +43,74 @@ public sealed class OrderApiTests
 
     private static Task<HttpResponseMessage> Move(HttpClient client, Guid id, string role, string status, string? code = null) =>
         client.PostAsJsonAsync($"/api/v1/operations/{role}/orders/{id}/transition", new { status, actorId = "spoofed-actor", pickupCode = code });
+
+    [Fact]
+    public async Task Rider_finance_is_scoped_and_settlements_cannot_be_submitted_for_another_rider()
+    {
+        await using var factory = new ApiFactory();
+        using var rider = await Login(factory, "rider");
+        using var admin = await Login(factory, "admin");
+        Guid storeId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>();
+            var store = await db.Stores.FirstAsync(); storeId = store.Id;
+            db.Orders.Add(new Minto.Api.Domain.Order { CustomerId = "customer-1", Address = "Test", RiderId = "rider-1", Status = Minto.Api.Domain.OrderStatus.Delivered, PaymentMethod = "COD", Total = 80m });
+            await db.SaveChangesAsync();
+        }
+        var forbidden = await rider.PostAsJsonAsync("/api/v1/features/settlements", new { riderId = "another-rider", expectedAmount = 1m, collectedAmount = 1m });
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        var beforeResponse = await rider.GetAsync("/api/v1/features/riders/me/finance"); beforeResponse.EnsureSuccessStatusCode();
+        using var beforeFinance = JsonDocument.Parse(await beforeResponse.Content.ReadAsStringAsync());
+        var outstandingBefore = beforeFinance.RootElement.GetProperty("cashInHand").GetDecimal();
+        var invalid = await rider.PostAsJsonAsync("/api/v1/features/settlements", new { riderId = "rider-1", expectedAmount = outstandingBefore + 1, collectedAmount = outstandingBefore + 1, storeId = storeId.ToString() });
+        Assert.True(invalid.StatusCode == HttpStatusCode.Conflict, $"Expected settlement overage conflict, received {(int)invalid.StatusCode}: {await invalid.Content.ReadAsStringAsync()}");
+        var submitted = await rider.PostAsJsonAsync("/api/v1/features/settlements", new { riderId = "rider-1", expectedAmount = outstandingBefore, collectedAmount = outstandingBefore, storeId = storeId.ToString() });
+        submitted.EnsureSuccessStatusCode();
+        var duplicate = await rider.PostAsJsonAsync("/api/v1/features/settlements", new { riderId = "rider-1", expectedAmount = 50m, collectedAmount = 50m, storeId = storeId.ToString() });
+        Assert.True(duplicate.StatusCode == HttpStatusCode.Conflict, $"Expected duplicate/overage conflict, received {(int)duplicate.StatusCode}: {await duplicate.Content.ReadAsStringAsync()}");
+        var response = await rider.GetAsync("/api/v1/features/riders/me/finance");
+        response.EnsureSuccessStatusCode();
+        using var finance = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.False(finance.RootElement.GetProperty("walletProviderConnected").GetBoolean());
+        Assert.False(finance.RootElement.GetProperty("payoutsAvailable").GetBoolean());
+        Assert.Equal(0m, finance.RootElement.GetProperty("cashInHand").GetDecimal());
+        Assert.Equal(finance.RootElement.GetProperty("cashLimit").GetDecimal(), finance.RootElement.GetProperty("availableCashLimit").GetDecimal());
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/v1/features/settlements", new { riderId = "rider-1", expectedAmount = 0m, collectedAmount = 0m })).StatusCode);
+        var settlementId = JsonDocument.Parse(await submitted.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Forbidden, (await rider.PostAsync($"/api/v1/features/settlements/{settlementId}/settle", null)).StatusCode);
+        (await admin.PostAsync($"/api/v1/features/settlements/{settlementId}/settle", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/v1/features/settlements/{settlementId}/settle", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rider_gigs_are_persisted_scoped_and_reject_overlapping_bookings()
+    {
+        await using var factory = new ApiFactory();
+        using var rider = await Login(factory, "rider");
+        using var customer = await Login(factory, "customer");
+        var initialSchedule = await rider.GetFromJsonAsync<JsonElement>("/api/v1/features/riders/me/gigs");
+        var initialSlot = initialSchedule.GetProperty("slots")[0];
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>();
+            db.RiderGigSlots.Add(new Minto.Api.Domain.RiderGigSlot { Title = "Overlapping test slot", Area = initialSlot.GetProperty("area").GetString()!, StartsAt = initialSlot.GetProperty("startsAt").GetDateTimeOffset(), EndsAt = initialSlot.GetProperty("endsAt").GetDateTimeOffset(), MinimumHourlyPay = 40, MaximumHourlyPay = 50 });
+            await db.SaveChangesAsync();
+        }
+        var schedule = await rider.GetFromJsonAsync<JsonElement>("/api/v1/features/riders/me/gigs");
+        Assert.True(schedule.GetProperty("slots").GetArrayLength() >= 2);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync("/api/v1/features/riders/me/gigs")).StatusCode);
+        var slots = schedule.GetProperty("slots").EnumerateArray().ToArray();
+        var firstId = slots[0].GetProperty("id").GetGuid();
+        var booked = await rider.PostAsync($"/api/v1/features/riders/me/gigs/{firstId}/book", null);
+        booked.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await rider.PostAsync($"/api/v1/features/riders/me/gigs/{firstId}/book", null)).StatusCode);
+        var firstSlot = slots.Single(item => item.GetProperty("id").GetGuid() == firstId);
+        var overlappingId = slots.First(item => item.GetProperty("id").GetGuid() != firstId && item.GetProperty("startsAt").GetDateTimeOffset() == firstSlot.GetProperty("startsAt").GetDateTimeOffset()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await rider.PostAsync($"/api/v1/features/riders/me/gigs/{overlappingId}/book", null)).StatusCode);
+        var offers = await rider.GetFromJsonAsync<JsonElement>("/api/v1/features/riders/me/offers");
+        Assert.True(offers.GetArrayLength() >= 1);
+    }
 
     [Fact]
     public async Task Customer_picker_rider_delivery_requires_correct_sequence_pickup_and_proof()
@@ -121,21 +189,78 @@ public sealed class OrderApiTests
         await using var factory = new ApiFactory();
         using var customer = await Login(factory, "customer");
         using var picker = await Login(factory, "picker");
-        var id = await Create(customer);
+        var id = await Create(customer, quantity: 3);
         (await Move(picker, id, "picker", "Picking")).EnsureSuccessStatusCode();
         var items = await picker.GetFromJsonAsync<JsonElement>($"/api/v1/features/orders/{id}/picking-checklist");
         var item = items[0];
         var lineId = item.GetProperty("id").GetGuid();
-        var payload = new { barcode = item.GetProperty("barcode").GetString(), quantity = 1 };
+        var barcode = item.GetProperty("barcode").GetString();
+        var payload = new { barcode, quantity = 1 };
         (await picker.PostAsJsonAsync($"/api/v1/features/orders/{id}/pick-items/{lineId}", payload)).EnsureSuccessStatusCode();
         items = await picker.GetFromJsonAsync<JsonElement>($"/api/v1/features/orders/{id}/picking-checklist");
         Assert.Equal(1, items[0].GetProperty("picked").GetInt32());
+        (await picker.PostAsJsonAsync($"/api/v1/features/orders/{id}/pick-items/{lineId}", payload)).EnsureSuccessStatusCode();
+        items = await picker.GetFromJsonAsync<JsonElement>($"/api/v1/features/orders/{id}/picking-checklist");
+        Assert.Equal(2, items[0].GetProperty("picked").GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await picker.PostAsJsonAsync($"/api/v1/features/orders/{id}/pick-items/{lineId}", new { barcode, quantity = 2 })).StatusCode);
+        (await picker.PostAsJsonAsync($"/api/v1/features/orders/{id}/pick-items/{lineId}", payload)).EnsureSuccessStatusCode();
+        items = await picker.GetFromJsonAsync<JsonElement>($"/api/v1/features/orders/{id}/picking-checklist");
+        Assert.Equal(3, items[0].GetProperty("picked").GetInt32());
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>();
         var order = await db.Orders.SingleAsync(x => x.Id == id);
         order.PickerId = "other-picker";
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await picker.PostAsJsonAsync($"/api/v1/features/orders/{id}/pick-items/{lineId}", payload)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rider_can_decline_only_own_assignment_and_queue_hides_pickup_code()
+    {
+        await using var factory = new ApiFactory();
+        using var customer = await Login(factory, "customer");
+        using var rider = await Login(factory, "rider");
+        var id = await Create(customer);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>();
+        var order = await db.Orders.SingleAsync(item => item.Id == id);
+        order.Status = Minto.Api.Domain.OrderStatus.Assigned;
+        order.RiderId = "rider-1";
+        order.PickupCode = "654321";
+        await db.SaveChangesAsync();
+
+        var queue = await rider.GetFromJsonAsync<JsonElement>("/api/v1/operations/rider/queue");
+        var queuedOrder = queue.EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == id);
+        Assert.Equal(JsonValueKind.Null, queuedOrder.GetProperty("pickupCode").ValueKind);
+        var details = await rider.GetFromJsonAsync<JsonElement>($"/api/v1/features/orders/{id}/details");
+        Assert.Equal(JsonValueKind.Null, details.GetProperty("order").GetProperty("pickupCode").ValueKind);
+
+        (await rider.PostAsJsonAsync($"/api/v1/operations/rider/orders/{id}/reject", new { reason = "Vehicle issue" })).EnsureSuccessStatusCode();
+        order = await db.Orders.AsNoTracking().SingleAsync(item => item.Id == id);
+        Assert.Equal(Minto.Api.Domain.OrderStatus.ReadyForPickup, order.Status);
+        Assert.Null(order.RiderId);
+
+        queue = await rider.GetFromJsonAsync<JsonElement>("/api/v1/operations/rider/queue");
+        queuedOrder = queue.EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == id);
+        Assert.Equal(JsonValueKind.Null, queuedOrder.GetProperty("pickupCode").ValueKind);
+        Assert.Equal(HttpStatusCode.Forbidden, (await rider.PostAsJsonAsync($"/api/v1/operations/rider/orders/{id}/reject", new { reason = "Again" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rider_must_submit_kyc_and_get_approved_before_going_online()
+    {
+        await using var factory = new ApiFactory();
+        using var rider = await Login(factory, "rider");
+        Assert.Equal(HttpStatusCode.Conflict, (await rider.PostAsJsonAsync("/api/v1/features/riders/rider-1/availability", new { online = true })).StatusCode);
+
+        var submitted = await rider.PostAsJsonAsync("/api/v1/features/riders/rider-1/kyc", new { type = "Identity and rider documents", name = "Minto Rider", vehicle = "Bicycle", documentReference = "encrypted-upload-reference" });
+        submitted.EnsureSuccessStatusCode();
+        Assert.Equal("Pending", (await submitted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await rider.PostAsJsonAsync("/api/v1/features/riders/rider-1/availability", new { online = true })).StatusCode);
+
+        using var admin = await Login(factory, "admin");
+        (await admin.PostAsJsonAsync("/api/v1/features/riders/rider-1/kyc/review", new { approved = true })).EnsureSuccessStatusCode();
+        (await rider.PostAsJsonAsync("/api/v1/features/riders/rider-1/availability", new { online = true })).EnsureSuccessStatusCode();
     }
 
     [Fact]

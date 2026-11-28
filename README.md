@@ -9,8 +9,9 @@ This is the Minto workspace. It follows the multi-repository layout requested fo
 | Folder | Responsibility |
 | --- | --- |
 | `documents` | Minto product, architecture, API, operations, and migration documentation |
-| `backend` | ASP.NET Core API, domain workflow, persistence, tests, and infrastructure |
+| `backend` | ASP.NET Core API, domain workflow, persistence, tests, and infrastructure (`backend/Minto.sln` is the canonical backend solution) |
 | `frontend` | React/Vite customer, picker, rider, and admin application |
+| `Reference_images` | Customer and rider UI reference images |
 
 ## Run locally
 

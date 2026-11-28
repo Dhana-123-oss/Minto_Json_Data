@@ -37,8 +37,10 @@ public static class WorkspaceEndpoints
             var picker = user.IsInRole("Picker") && (order.PickerId == actor || (order.PickerId == null && order.Status == OrderStatus.Placed));
             var rider = user.IsInRole("Rider") && (order.RiderId == actor || (order.RiderId == null && order.Status == OrderStatus.ReadyForPickup));
             if (!manager && !customer && !picker && !rider) return Results.Forbid();
+            var orderResponse = Commerce.Orders.OrderResponse.From(order);
+            if (user.IsInRole("Rider")) orderResponse = orderResponse with { PickupCode = null };
             return Results.Ok(new {
-                order = Commerce.Orders.OrderResponse.From(order),
+                order = orderResponse,
                 deliveryOtp = customer && order.Status != OrderStatus.Delivered ? order.DeliveryOtp : null,
                 quality = await db.QualityChecks.Where(x => x.OrderId == id).OrderByDescending(x => x.CompletedAt).FirstOrDefaultAsync(ct),
                 handover = await db.Handovers.Where(x => x.OrderId == id).OrderByDescending(x => x.HandedOverAt).FirstOrDefaultAsync(ct),

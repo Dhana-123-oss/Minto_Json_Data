@@ -7,7 +7,7 @@
 
 ## Install and start
 
-From `MintoNew`:
+From the workspace root `D:\Minto`:
 
 ```powershell
 cd frontend/apps/minto

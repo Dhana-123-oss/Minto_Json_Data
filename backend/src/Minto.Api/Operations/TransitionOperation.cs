@@ -30,7 +30,8 @@ public static class TransitionOperation
         };
         if (!allowed) return Results.Forbid();
         var actor = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
-        return Results.Ok(OrderResponse.From(await mediator.Send(
-            new TransitionOrderCommand(id, request.Status, actor, request.PickupCode), ct)));
+        var order = await mediator.Send(new TransitionOrderCommand(id, request.Status, actor, request.PickupCode), ct);
+        var response = OrderResponse.From(order);
+        return Results.Ok(user.IsInRole("Rider") ? response with { PickupCode = null } : response);
     }
 }

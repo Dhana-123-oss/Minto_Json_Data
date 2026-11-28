@@ -2,6 +2,26 @@
 
 Status meanings: **Implemented** means a persisted API and client path exists; **Partial** means some API/UI exists but a production integration or remaining screen wiring is needed; **Pending** means the capability is not yet complete.
 
+## Verification update — 29 November 2026
+
+### Rider gigs, offers, and delivery confirmation (images 29–32)
+
+- Added rider-authenticated endpoints for live gig slots, the rider's own bookings, booking/cancellation, and active offers. Development seed data provides upcoming slots and two offers; these demo defaults are not an employer dispatch/offer-management system, and production startup still requires migrations/seed configuration.
+- Gig All/Open/Booked filters display API-backed records. Riders can book selected slots and cancel their own bookings; the server rejects duplicate and overlapping bookings. Offer cards and No Lockin Special detail navigate from API offer records. Offer fulfilment/reward calculations and operator-managed offer configuration are not implemented.
+- The delivery action is a pointer/touch slider labelled “Order delivered”; it is enabled only after the existing address confirmation and delivery OTP are entered. The delivery still uses the existing server transition, assigned-rider, payment, and delivery-proof checks; sliding itself does not bypass those validations.
+- Verification: frontend production build passed; backend suite passed (28 tests), including rider scope, duplicate/overlap booking conflicts, and offer listing. `git diff --check` passed.
+
+## Verification update — 28 November 2026
+
+### Rider finance screens (images 17–28)
+
+- Rider-scoped finance API provides COD collections, submitted settlements, performance snapshots, open stores, Monday-start week ranges, and setup flags. Cash limit resets weekly and increases with recorded earnings; outstanding COD decreases only when a settlement is submitted.
+- Pocket, statement, payout-breakdown, tips and available-cash-limit views use actual available records; unsupported wallet, payout, deduction and tip records are labelled unavailable/empty, never fabricated.
+- Available cash-limit is shown as a home sheet and pocket action. Weekly statement selector uses API dates. Pocket ledger includes recorded COD collection, trip-performance snapshots and cash handovers; deduction/tip statements have explicit honest empty states.
+- Store cash handover supports camera QR scanning with `@zxing/browser`, validates scanned store IDs against open Minto stores, captures amount, and submits a server-validated settlement for Admin/Manager reconciliation. Settlement amount must equal outstanding COD cash, store must be open, rider ownership enforced, and overage/repeat reconciliation is rejected. This records cash handover only; it does not move funds into a wallet.
+- Backend build and tests passed; frontend production build passed. QR scanning needs a browser secure context/camera permission and store QR payload in the `minto-store:<storeId>` or `{ "type":"store-deposit", "storeId":"..." }` format.
+- Real UPI/card/Airtel top-ups, rider withdrawals, payout execution/history, and tips/deductions ledger remain incomplete without provider integration. A production finance provider and credentials/configuration are not available in this workspace.
+
 ## Verification update — 27 November 2026
 
 The four-phase implementation request is **not complete**. The older inventory below describes available contracts, not certification that every screen or production path works. This audit found local-success fallbacks and authorization gaps despite earlier implementation claims.
