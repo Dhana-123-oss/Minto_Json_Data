@@ -1,0 +1,144 @@
+.auth-layout {
+  min-height: 100svh;
+  width: min(1240px, 100%);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(370px, 0.85fr) minmax(450px, 1.15fr);
+  align-items: stretch;
+  gap: clamp(30px, 7vw, 100px);
+  padding: clamp(26px, 5vw, 64px);
+  background: radial-gradient(circle at 18% 12%, #e7efdc, transparent 32%), #f5f7f3;
+}
+
+.signin-card {
+  width: 100%;
+  max-width: 450px;
+  align-self: center;
+  justify-self: center;
+  padding: clamp(28px, 4vw, 48px);
+  border-radius: 20px;
+  background: #fff;
+  border: 1px solid #e4ebe1;
+  box-shadow: 0 24px 70px #203c2510;
+}
+
+.signin-card .button-primary {
+  min-height: 46px;
+  border: 0;
+  border-radius: 8px;
+  background: #315d3d;
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+  transition: background 150ms ease, transform 150ms ease;
+}
+
+.signin-card .button-primary:hover:not(:disabled) {
+  background: #234b30;
+  transform: translateY(-1px);
+}
+
+.signin-card .button-primary span { margin-left: auto; font-size: 18px; font-weight: 400; }
+
+.auth-story {
+  position: relative;
+  min-height: 540px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(34px, 5vw, 64px);
+  border-radius: 24px;
+  color: #f5f8ed;
+  background: linear-gradient(145deg, #1e4936, #123d2e 75%);
+  box-shadow: 0 26px 70px #16382724;
+}
+
+.story-orbit { position: absolute; right: -150px; top: -140px; width: 500px; aspect-ratio: 1; border: 1px solid #ffffff19; border-radius: 50%; }
+.story-orbit-two { right: -90px; top: -80px; width: 380px; }
+.story-copy,.story-steps,.story-footer { position: relative; z-index: 1; }
+.story-tag { display: inline-flex; padding: 9px 13px; border: 1px solid #ffffff38; border-radius: 99px; color: #c8e6c7; font-size: 10px; letter-spacing: .14em; }
+.story-copy h2 { max-width: 500px; margin: 30px 0 14px; color: white; font: 800 clamp(32px, 4vw, 50px)/1.08 Manrope, sans-serif; letter-spacing: -.045em; }
+.story-copy p { max-width: 430px; color: #d2e0d4; font-size: 14px; line-height: 1.8; }
+.story-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-top: 20px; border-top: 1px solid #ffffff2b; }
+.story-steps div { display: grid; gap: 10px; color: #e7efe5; font-size: 11px; }
+.story-steps b { color: #8ac9a2; font-size: 10px; letter-spacing: .12em; }
+.story-footer { display: flex; align-items: center; gap: 9px; margin-top: 28px; color: #bcd0bf; font-size: 9px; letter-spacing: .12em; }
+.story-footer i { width: 8px; height: 8px; border-radius: 50%; background: #69d28e; box-shadow: 0 0 0 5px #69d28e20; }
+.story-footer span { margin-left: auto; color: #91b39a; }
+
+.scanner-dialog {
+  width: min(100%, 520px);
+  padding: 20px;
+  box-shadow: 0 22px 70px #0c1a1280;
+}
+
+.scanner-dialog video {
+  display: block;
+  min-height: 220px;
+  max-height: min(58vh, 440px);
+  object-fit: cover;
+}
+
+.scanner-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #17241c;
+}
+
+.scanner-frame::after {
+  position: absolute;
+  inset: 35% 10%;
+  border: 2px solid #bde28d;
+  border-radius: 8px;
+  content: '';
+  pointer-events: none;
+  box-shadow: 0 0 0 999px #10181028;
+}
+
+.scanner-dialog .scan-status {
+  min-height: 18px;
+  margin: 10px 0 0;
+  color: #59695d;
+  line-height: 1.5;
+}
+
+.scanner-dialog .scan-status[role='alert'] {
+  color: #9b4438;
+}
+
+.barcode-hint { display: block; margin-top: 5px; color: #7b897e; font-size: 9px; }
+.barcode-hint b { color: #315d3d; }
+
+.scanner-help {
+  display: block;
+  margin-top: 7px;
+  color: #7b897e;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+@media (max-width: 600px) {
+  .auth-layout { grid-template-columns: 1fr; gap: 18px; padding: 18px 14px; }
+  .signin-card { padding: 28px 24px; }
+  .auth-story { min-height: 350px; padding: 28px; }
+  .story-copy h2 { font-size: 31px; margin-top: 18px; }
+  .story-copy p { font-size: 12px; }
+  .story-steps { gap: 8px; }
+  .story-steps div { font-size: 9px; }
+  .story-footer { font-size: 7px; }
+  .scanner-dialog { padding: 14px; }
+  .scanner-dialog video { min-height: 190px; }
+}
+
+@media (max-width: 760px) {
+  .auth-layout { grid-template-columns: 1fr; gap: 18px; padding: 20px; }
+  .auth-story { min-height: 360px; }
+}
+
+@media (min-width: 761px) and (max-width: 1000px) {
+  .auth-layout { grid-template-columns: minmax(300px, .9fr) minmax(320px, 1.1fr); gap: 20px; padding: 24px; }
+  .auth-story { min-height: 500px; padding: 30px; }
+  .story-copy h2 { font-size: 34px; }
+}

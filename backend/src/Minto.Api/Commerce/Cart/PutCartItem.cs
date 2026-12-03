@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
-using Minto.Api.Data;
-using Minto.Api.Domain;
+using Minto.Infrastructure.Persistence;
+using Minto.Domain;
 
 namespace Minto.Api.Commerce.Cart;
 
@@ -23,7 +23,7 @@ public static class PutCartItem
         var cart = await db.Carts.Include(item => item.Lines).SingleOrDefaultAsync(item => item.CustomerId == customerId, ct);
         if (cart is null)
         {
-            cart = new Minto.Api.Domain.Cart { CustomerId = customerId };
+            cart = new Minto.Domain.Cart { CustomerId = customerId };
             db.Carts.Add(cart);
             await db.SaveChangesAsync(ct);
         }

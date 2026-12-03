@@ -1,0 +1,1 @@
+export function LiveOrderBoardPage(){return <section className="content-panel unavailable-panel"><span>▦</span><small>LIVE FULFILLMENT</small><h2>Live order board isn’t connected yet</h2><p>The current API exposes the order board to Admin accounts but does not provide a Manager-scoped list. This view is left empty until branch access can be enforced by the service.</p></section>}

@@ -1,0 +1,1 @@
+export function PackageCreator({ count,onChange }:{count:number;onChange:(count:number)=>void}){return <label className="package-count">Number of packages<input type="number" min="1" max="20" value={count} onChange={event=>onChange(Math.max(1,Number(event.target.value)||1))}/></label>}

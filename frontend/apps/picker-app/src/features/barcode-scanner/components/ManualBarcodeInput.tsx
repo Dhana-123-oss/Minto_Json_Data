@@ -1,0 +1,1 @@
+export function ManualBarcodeInput({ value, onChange, disabled }: { value: string; onChange: (value:string)=>void; disabled?: boolean }) { return <input className="barcode-input" value={value} onChange={event=>onChange(event.target.value)} placeholder="Scan or enter barcode (local: 123)" aria-label="Product barcode. Use 123 in the local development flow." disabled={disabled}/>; }

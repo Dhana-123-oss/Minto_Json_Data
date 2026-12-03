@@ -1,0 +1,2 @@
+import { useEffect, useState } from 'react';
+export function PickingTimer({ startedAt }: { startedAt: string }) { const [elapsed,setElapsed]=useState(0);useEffect(()=>{const update=()=>setElapsed(Math.max(0,Math.floor((Date.now()-new Date(startedAt).getTime())/60000)));update();const id=window.setInterval(update,30000);return()=>window.clearInterval(id)},[startedAt]);return <span className="timer">◷ Order received {elapsed} min ago</span>; }

@@ -1,7 +1,8 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
-using Minto.Api.Domain;
-using Minto.Api.Features;
+using Minto.Application.Features.Orders.Commands;
+using Minto.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 
 namespace Minto.Api.Commerce.Orders;
@@ -17,14 +18,43 @@ public static class CreateOrder
         return group;
     }
 
-    private static async Task<IResult> HandleAsync(CreateOrderRequest request, IMediator mediator, ClaimsPrincipal user,
+    private static async Task<IResult> HandleAsync(CreateOrderRequest request, IMediator mediator, MintoDbContext db, ClaimsPrincipal user, Microsoft.AspNetCore.Hosting.IWebHostEnvironment environment,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(request.StoreId) || request.Latitude is null || request.Longitude is null)
+            return Results.BadRequest(new { error = "Choose a serviceable delivery address and store before checkout." });
+        if (request.Latitude is < -90 or > 90 || request.Longitude is < -180 or > 180)
+            return Results.BadRequest(new { error = "Delivery coordinates are invalid." });
+        var store = await db.Stores.SingleOrDefaultAsync(item => item.Id.ToString() == request.StoreId && item.IsOpen, ct);
+        if (store is null) return Results.BadRequest(new { error = "The selected store is unavailable. Choose a serviceable store again." });
+        var now = TimeOnly.FromDateTime(DateTime.Now);
+        var openNow = store.OpensAt <= store.ClosesAt ? now >= store.OpensAt && now <= store.ClosesAt : now >= store.OpensAt || now <= store.ClosesAt;
+        var distance = DistanceKm((double)request.Latitude.Value, (double)request.Longitude.Value, (double)store.Latitude, (double)store.Longitude);
+        var localDemoLocation = environment.IsDevelopment() && request.Latitude == store.Latitude && request.Longitude == store.Longitude;
+        if ((!openNow && !localDemoLocation) || (decimal)distance > store.DeliveryRadiusKm)
+            return Results.BadRequest(new { error = "The selected store does not serve this delivery location right now. Choose another address or store." });
+        if (request.ScheduledFor is not null)
+        {
+            var scheduledTime = TimeOnly.FromDateTime(request.ScheduledFor.Value.LocalDateTime);
+            var openAtSchedule = store.OpensAt <= store.ClosesAt ? scheduledTime >= store.OpensAt && scheduledTime <= store.ClosesAt : scheduledTime >= store.OpensAt || scheduledTime <= store.ClosesAt;
+            if (!openAtSchedule) return Results.BadRequest(new { error = "The selected store is closed at that delivery time. Choose another slot." });
+        }
         var customerId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
-        var order = await mediator.Send(new CreateOrderCommand(request, customerId, idempotencyKey), ct);
-        return Results.Created($"/api/v1/commerce/orders/{order.Id}", OrderResponse.From(order));
+        var command = new CreateOrderCommand(request.Address, request.PaymentMethod,
+            request.Lines.Select(line => new CreateOrderItem(line.ProductId, line.Quantity)).ToList(),
+            request.CouponCode, customerId, idempotencyKey, store.Id.ToString(), request.ScheduledFor, request.WalletApplied);
+        var order = await mediator.Send(command, ct);
+        return Results.Created($"/api/v1/commerce/orders/{order.Id}", OrderResponse.From(order) with
+        {
+            DeliveryOtp = order.RequiresOpenBoxDelivery ? order.DeliveryOtp : null
+        });
+    }
+
+    private static double DistanceKm(double latitude1, double longitude1, double latitude2, double longitude2)
+    {
+        var dLat = (latitude2 - latitude1) * Math.PI / 180;
+        var dLon = (longitude2 - longitude1) * Math.PI / 180;
+        var a = Math.Pow(Math.Sin(dLat / 2), 2) + Math.Cos(latitude1 * Math.PI / 180) * Math.Cos(latitude2 * Math.PI / 180) * Math.Pow(Math.Sin(dLon / 2), 2);
+        return 6371 * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
     }
 }
-
-/// <summary>Creates an order through the commerce command pipeline.</summary>
-public sealed record CreateOrderCommand(CreateOrderRequest Request, string CustomerId, string? IdempotencyKey) : IRequest<Order>;

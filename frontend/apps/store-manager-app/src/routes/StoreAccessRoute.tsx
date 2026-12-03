@@ -1,0 +1,1 @@
+import type{ReactNode}from'react';export function StoreAccessRoute({hasStore,children}:{hasStore:boolean;children:ReactNode}){return hasStore?children:<p role="status">Select a store to continue.</p>}

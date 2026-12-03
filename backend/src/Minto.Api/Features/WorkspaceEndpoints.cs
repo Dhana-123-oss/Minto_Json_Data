@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
-using Minto.Api.Data;
-using Minto.Api.Domain;
+using Minto.Infrastructure.Persistence;
+using Minto.Domain;
 
 namespace Minto.Api.Features;
 
@@ -24,6 +24,7 @@ public static class WorkspaceEndpoints
                 activeOrders = await orders.CountAsync(x => x.Status != OrderStatus.Delivered && x.Status != OrderStatus.Cancelled, ct),
                 shifts = await db.StaffShifts.Where(x => x.StaffId == actor).OrderByDescending(x => x.StartsAt).Take(30).ToListAsync(ct),
                 rider = await db.Riders.FindAsync([actor], ct),
+                applicationStatus = await db.RiderApplications.Where(x => x.RiderId == actor).Select(x => x.Status).FirstOrDefaultAsync(ct),
                 documents = await db.KycDocuments.Where(x => x.RiderId == actor).Select(x => new { x.Id, x.Type, x.Status, x.SubmittedAt }).ToListAsync(ct)
             });
         });
@@ -41,7 +42,7 @@ public static class WorkspaceEndpoints
             if (user.IsInRole("Rider")) orderResponse = orderResponse with { PickupCode = null };
             return Results.Ok(new {
                 order = orderResponse,
-                deliveryOtp = customer && order.Status != OrderStatus.Delivered ? order.DeliveryOtp : null,
+                deliveryOtp = customer && order.RequiresOpenBoxDelivery && order.Status != OrderStatus.Delivered ? order.DeliveryOtp : null,
                 quality = await db.QualityChecks.Where(x => x.OrderId == id).OrderByDescending(x => x.CompletedAt).FirstOrDefaultAsync(ct),
                 handover = await db.Handovers.Where(x => x.OrderId == id).OrderByDescending(x => x.HandedOverAt).FirstOrDefaultAsync(ct),
                 timeline = await db.OrderEvents.Where(x => x.OrderId == id).OrderBy(x => x.OccurredAt).ToListAsync(ct),

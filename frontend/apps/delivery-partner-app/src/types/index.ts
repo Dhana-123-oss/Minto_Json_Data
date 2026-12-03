@@ -1,0 +1,3 @@
+export type RiderSession = { accessToken: string; userId: string; name: string; role: string };
+export type RiderOrder = { id: string; status: string; address: string; total: number; paymentMethod: string; paymentCompleted: boolean; requiresOpenBoxDelivery: boolean; pickupCode?: string; createdAt: string; lines: { productId: string; productName: string; quantity: number; unitPrice: number }[] };
+export type RiderOverview = { completedOrders: number; activeOrders: number; rider?: { isOnline: boolean; kycStatus: string }; applicationStatus?: string; documents: { id: string; type: string; status: string }[] };

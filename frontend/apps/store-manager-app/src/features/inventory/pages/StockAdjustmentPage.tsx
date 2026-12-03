@@ -1,0 +1,1 @@
+export function StockAdjustmentPage(){return <p className="api-note">Use the inventory table to set the current available quantity. A reasoned adjustment ledger is not available in the current API.</p>}

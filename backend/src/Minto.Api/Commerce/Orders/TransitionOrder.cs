@@ -1,7 +1,7 @@
 using MediatR;
 using System.Security.Claims;
-using Minto.Api.Domain;
-using Minto.Api.Features;
+using Minto.Domain;
+using Minto.Application.Features.Orders.Commands;
 
 namespace Minto.Api.Commerce.Orders;
 
@@ -20,6 +20,3 @@ public static class TransitionOrder
         CancellationToken ct) => Results.Ok(OrderResponse.From(await mediator.Send(
             new TransitionOrderCommand(id, request.Status, user.FindFirstValue(ClaimTypes.NameIdentifier) ?? request.ActorId, request.PickupCode), ct)));
 }
-
-/// <summary>Advances an order through the domain state machine.</summary>
-public sealed record TransitionOrderCommand(Guid Id, OrderStatus Status, string ActorId, string? PickupCode) : IRequest<Order>;

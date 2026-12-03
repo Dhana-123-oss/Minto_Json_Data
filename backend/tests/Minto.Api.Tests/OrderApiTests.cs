@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Minto.Api.Data;
+using Minto.Infrastructure.Persistence;
 using Xunit;
 
 namespace Minto.Api.Tests;
@@ -55,7 +55,7 @@ public sealed class OrderApiTests
         {
             var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>();
             var store = await db.Stores.FirstAsync(); storeId = store.Id;
-            db.Orders.Add(new Minto.Api.Domain.Order { CustomerId = "customer-1", Address = "Test", RiderId = "rider-1", Status = Minto.Api.Domain.OrderStatus.Delivered, PaymentMethod = "COD", Total = 80m });
+            db.Orders.Add(new Minto.Domain.Order { CustomerId = "customer-1", Address = "Test", RiderId = "rider-1", Status = Minto.Domain.OrderStatus.Delivered, PaymentMethod = "COD", Total = 80m });
             await db.SaveChangesAsync();
         }
         var forbidden = await rider.PostAsJsonAsync("/api/v1/features/settlements", new { riderId = "another-rider", expectedAmount = 1m, collectedAmount = 1m });
@@ -94,7 +94,7 @@ public sealed class OrderApiTests
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>();
-            db.RiderGigSlots.Add(new Minto.Api.Domain.RiderGigSlot { Title = "Overlapping test slot", Area = initialSlot.GetProperty("area").GetString()!, StartsAt = initialSlot.GetProperty("startsAt").GetDateTimeOffset(), EndsAt = initialSlot.GetProperty("endsAt").GetDateTimeOffset(), MinimumHourlyPay = 40, MaximumHourlyPay = 50 });
+            db.RiderGigSlots.Add(new Minto.Domain.RiderGigSlot { Title = "Overlapping test slot", Area = initialSlot.GetProperty("area").GetString()!, StartsAt = initialSlot.GetProperty("startsAt").GetDateTimeOffset(), EndsAt = initialSlot.GetProperty("endsAt").GetDateTimeOffset(), MinimumHourlyPay = 40, MaximumHourlyPay = 50 });
             await db.SaveChangesAsync();
         }
         var schedule = await rider.GetFromJsonAsync<JsonElement>("/api/v1/features/riders/me/gigs");
@@ -224,7 +224,7 @@ public sealed class OrderApiTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>();
         var order = await db.Orders.SingleAsync(item => item.Id == id);
-        order.Status = Minto.Api.Domain.OrderStatus.Assigned;
+        order.Status = Minto.Domain.OrderStatus.Assigned;
         order.RiderId = "rider-1";
         order.PickupCode = "654321";
         await db.SaveChangesAsync();
@@ -237,7 +237,7 @@ public sealed class OrderApiTests
 
         (await rider.PostAsJsonAsync($"/api/v1/operations/rider/orders/{id}/reject", new { reason = "Vehicle issue" })).EnsureSuccessStatusCode();
         order = await db.Orders.AsNoTracking().SingleAsync(item => item.Id == id);
-        Assert.Equal(Minto.Api.Domain.OrderStatus.ReadyForPickup, order.Status);
+        Assert.Equal(Minto.Domain.OrderStatus.ReadyForPickup, order.Status);
         Assert.Null(order.RiderId);
 
         queue = await rider.GetFromJsonAsync<JsonElement>("/api/v1/operations/rider/queue");
@@ -281,10 +281,10 @@ public sealed class OrderApiTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>();
         var order = await db.Orders.SingleAsync(x => x.Id == id);
-        order.Status = Minto.Api.Domain.OrderStatus.OutForDelivery;
+        order.Status = Minto.Domain.OrderStatus.OutForDelivery;
         order.RiderId = "rider-1";
         order.PaymentMethod = "UPI";
-        db.DeliveryProofs.Add(new Minto.Api.Domain.DeliveryProof { OrderId = id, SubmittedBy = "rider-1", CustomerOtp = order.DeliveryOtp });
+        db.DeliveryProofs.Add(new Minto.Domain.DeliveryProof { OrderId = id, SubmittedBy = "rider-1", CustomerOtp = order.DeliveryOtp });
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Conflict, (await Move(rider, id, "rider", "Delivered")).StatusCode);
         Assert.False((await db.Orders.AsNoTracking().SingleAsync(x => x.Id == id)).PaymentCompleted);
@@ -308,7 +308,7 @@ public sealed class OrderApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await Move(picker, id, "picker", "Picking")).StatusCode);
         var pickerQueue = await picker.GetFromJsonAsync<JsonElement>("/api/v1/operations/picker/queue");
         Assert.DoesNotContain(pickerQueue.EnumerateArray(), item => item.GetProperty("id").GetGuid() == id);
-        order.Status = Minto.Api.Domain.OrderStatus.Assigned;
+        order.Status = Minto.Domain.OrderStatus.Assigned;
         order.RiderId = "another-rider";
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await Move(rider, id, "rider", "Accepted")).StatusCode);

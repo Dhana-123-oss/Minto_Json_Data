@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Minto.Api.Data;
+using Minto.Infrastructure.Persistence;
 
 namespace Minto.Api.Operations.Admin;
 
@@ -14,7 +14,7 @@ public static class GetSummary
 
     private static async Task<IResult> HandleAsync(MintoDbContext db, CancellationToken ct) => Results.Ok(new OperationsSummary(
         await db.Products.CountAsync(product => product.IsActive, ct), await db.Inventory.SumAsync(item => item.Available, ct),
-        await db.Orders.CountAsync(ct), await db.Orders.CountAsync(order => order.Status == Minto.Api.Domain.OrderStatus.Delivered, ct)));
+        await db.Orders.CountAsync(ct), await db.Orders.CountAsync(order => order.Status == Minto.Domain.OrderStatus.Delivered, ct)));
 }
 
 /// <summary>Operational dashboard counters.</summary>

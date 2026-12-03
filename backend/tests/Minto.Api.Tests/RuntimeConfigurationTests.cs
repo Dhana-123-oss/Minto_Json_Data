@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
-using Minto.Api.Data;
-using Minto.Api.Infrastructure;
+using Minto.Infrastructure.Persistence;
+using Minto.Infrastructure.Configuration;
 using Xunit;
 
 namespace Minto.Api.Tests;

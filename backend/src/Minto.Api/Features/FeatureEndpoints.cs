@@ -1,8 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
-using Minto.Api.Data;
-using Minto.Api.Domain;
+using Minto.Infrastructure.Persistence;
+using Minto.Domain;
 
 namespace Minto.Api.Features;
 
@@ -11,6 +11,7 @@ public static class FeatureEndpoints
 {
     public static IEndpointRouteBuilder MapFeatureEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapStoreAllocationQrEndpoints();
         var g = app.MapGroup("/api/v1/features").WithTags("Features").RequireAuthorization();
         g.MapGet("/orders/{id:guid}/picking-checklist", Checklist);
         g.MapPost("/orders/{id:guid}/pick-items/{lineId:guid}", PickItem);
@@ -43,7 +44,8 @@ public static class FeatureEndpoints
         g.MapGet("/settlements", ListSettlements);
         g.MapPost("/settlements", CreateSettlement); g.MapPost("/settlements/{id:guid}/settle", Settle);
         g.MapGet("/reports", Reports);
-        g.MapGet("/coupons", Coupons); g.MapPost("/coupons", CreateCoupon);
+        g.MapGet("/coupons", Coupons); g.MapPost("/coupons/validate", ValidateCoupon); g.MapPost("/coupons", CreateCoupon); g.MapGet("/coupons/history", CouponHistory);
+        g.MapGet("/checkout/rules", CheckoutRules); g.MapPost("/checkout/rules", SaveCheckoutRules); g.MapGet("/wallet", CustomerWallet); g.MapGet("/referrals", Referrals); g.MapPost("/referrals/claim", ClaimReferral);
         g.MapGet("/loyalty", Loyalty); g.MapPost("/loyalty/redeem", RedeemPoints);
         g.MapPost("/push-subscriptions", SubscribePush);
         g.MapGet("/permissions", Permissions);
@@ -52,7 +54,7 @@ public static class FeatureEndpoints
         g.MapGet("/rider-issues", ListRiderIssues); g.MapPost("/rider-issues", RiderIssue);
         g.MapPost("/rider-ratings", RiderRating);
         g.MapGet("/riders/{id}/reminders", Reminders);
-        g.MapPost("/addresses", AddAddress); g.MapGet("/addresses", Addresses); g.MapGet("/wishlist", Wishlist); g.MapPost("/wishlist", AddWishlist); g.MapDelete("/wishlist/{productId:guid}", RemoveWishlist);
+        g.MapPost("/addresses", AddAddress); g.MapGet("/addresses", Addresses); g.MapPut("/addresses/{id:guid}", UpdateAddress); g.MapDelete("/addresses/{id:guid}", RemoveAddress); g.MapGet("/wishlist", Wishlist); g.MapPost("/wishlist", AddWishlist); g.MapDelete("/wishlist/{productId:guid}", RemoveWishlist);
         g.MapPost("/reviews", ProductReview);
         g.MapPost("/subscriptions", Subscription); g.MapGet("/subscriptions", Subscriptions);
         g.MapPost("/support", Support); g.MapGet("/support", SupportList);
@@ -60,6 +62,8 @@ public static class FeatureEndpoints
         g.MapPost("/orders/{id:guid}/cancel", CancelOrder);
         g.MapPost("/preferences", Preferences); g.MapGet("/preferences", GetPreferences);
         g.MapGet("/stores", Stores); g.MapPost("/stores", CreateStore); g.MapPut("/stores/{id:guid}", UpdateStore);
+        g.MapGet("/serviceability", Serviceability);
+        g.MapGet("/serviceability/address", ServiceabilityForAddress).AllowAnonymous();
         g.MapGet("/catalog/products", ManagedProducts); g.MapPost("/catalog/products", CreateManagedProduct); g.MapPut("/catalog/products/{id:guid}", UpdateManagedProduct); g.MapDelete("/catalog/products/{id:guid}", DeleteManagedProduct); g.MapPut("/catalog/products/{id:guid}/stock", UpdateManagedStock);
         g.MapGet("/suppliers", ListSuppliers); g.MapPost("/suppliers", CreateSupplier); g.MapGet("/purchase-orders", ListPurchaseOrders); g.MapPost("/purchase-orders", CreatePurchaseOrder); g.MapGet("/stock-transfers", ListTransfers); g.MapPost("/stock-transfers", CreateTransfer);
         g.MapGet("/audit", Audit); g.MapGet("/login-history", LoginHistory);
@@ -85,7 +89,7 @@ public static class FeatureEndpoints
         if (order is not null && user.IsInRole("Picker") && order.PickerId is not null && order.PickerId != Actor(user)) return Results.Forbid();
         return order is null ? Results.NotFound() : Results.Ok(order.Lines.Select(x => new { x.Id, x.ProductId, x.ProductName, x.Quantity, Picked = x.PickedQuantity, Barcode = x.ProductId.ToString("N") }));
     }
-    private static async Task<IResult> PickItem(Guid id, Guid lineId, PickRequest request, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    private static async Task<IResult> PickItem(Guid id, Guid lineId, PickRequest request, MintoDbContext db, ClaimsPrincipal user, IWebHostEnvironment environment, CancellationToken ct)
     {
         if (!user.IsInRole("Picker") && !IsAdmin(user)) return Results.Forbid();
         var line = await db.OrderLines.SingleOrDefaultAsync(x => x.Id == lineId && x.OrderId == id, ct);
@@ -94,7 +98,9 @@ public static class FeatureEndpoints
         if (order is null) return Results.NotFound();
         if (order.PickerId != Actor(user)) return Results.Forbid();
         if (order.Status != OrderStatus.Picking) return Results.Conflict(new { error = "Start picking before verifying items." });
-        if (!string.Equals(request.Barcode, line.ProductId.ToString("N"), StringComparison.OrdinalIgnoreCase)) return Results.BadRequest(new { error = "Barcode does not match the ordered product." });
+        var barcode = request.Barcode.Trim();
+        var localDemoBarcode = environment.IsDevelopment() && barcode == "123";
+        if (!localDemoBarcode && !string.Equals(barcode, line.ProductId.ToString("N"), StringComparison.OrdinalIgnoreCase)) return Results.BadRequest(new { error = "Barcode does not match the ordered product." });
         var remaining = line.Quantity - line.PickedQuantity;
         if (request.Quantity < 1 || request.Quantity > remaining) return Results.BadRequest(new { error = $"Quantity must be between 1 and the remaining quantity ({remaining})." });
         line.PickedQuantity += request.Quantity; await db.SaveChangesAsync(ct); return Results.Ok(new { line.Id, line.ProductName, line.Quantity, Picked = line.PickedQuantity, Verified = true });
@@ -130,8 +136,15 @@ public static class FeatureEndpoints
         if (!user.IsInRole("Rider") && !IsAdmin(user)) return Results.Forbid();
         var order = await db.Orders.FindAsync([id], ct); if (order is null) return Results.NotFound();
         if (user.IsInRole("Rider") && order.RiderId != Actor(user)) return Results.Forbid();
-        if (string.IsNullOrWhiteSpace(body.Otp) && string.IsNullOrWhiteSpace(body.PhotoData)) return Results.BadRequest(new { error = "Photo or customer OTP is required." });
-        if (!string.IsNullOrWhiteSpace(body.Otp) && !string.Equals(order.DeliveryOtp, body.Otp, StringComparison.Ordinal)) return Results.BadRequest(new { error = "Delivery OTP verification failed." });
+        if (order.RequiresOpenBoxDelivery)
+        {
+            if (string.IsNullOrWhiteSpace(body.Otp)) return Results.BadRequest(new { error = "This open-box delivery requires the customer's OTP." });
+            if (!string.Equals(order.DeliveryOtp, body.Otp, StringComparison.Ordinal)) return Results.BadRequest(new { error = "Delivery OTP verification failed." });
+        }
+        else if (!string.IsNullOrWhiteSpace(body.Otp))
+        {
+            return Results.BadRequest(new { error = "A customer OTP is not required for this delivery." });
+        }
         var proof = new Domain.DeliveryProof { OrderId = id, SubmittedBy = Actor(user), PhotoData = body.PhotoData, CustomerOtp = body.Otp };
         db.DeliveryProofs.Add(proof); await db.SaveChangesAsync(ct); return Results.Ok(proof);
     }
@@ -157,7 +170,7 @@ public static class FeatureEndpoints
     private static async Task<IResult> ListRiders(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
     {
         if (!IsAdmin(user) && !user.IsInRole("Manager")) return Results.Forbid();
-        return Results.Ok(await db.Riders.OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Vehicle, Kyc = x.KycStatus.ToString(), Status = x.IsSuspended ? "Blocked" : x.IsOnline ? "Online" : "Offline" }).ToListAsync(ct));
+        return Results.Ok(await db.Riders.OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Vehicle, Kyc = x.KycStatus.ToString(), Status = x.IsSuspended ? "Blocked" : x.IsOnline ? "Online" : "Offline", ApplicationStatus = db.RiderApplications.Where(application => application.RiderId == x.Id).Select(application => application.Status).FirstOrDefault() ?? "Not started" }).ToListAsync(ct));
     }
     private static async Task<IResult> UpdateRiderStatus(string id, StatusBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
     {
@@ -181,10 +194,13 @@ public static class FeatureEndpoints
     }
     private static async Task<IResult> ReviewKyc(string id, ReviewBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
     {
-        if (!IsAdmin(user)) return Results.Forbid();
+        if (!IsAdmin(user) && (!user.IsInRole("Manager") || !body.Approved)) return Results.Forbid();
+        var application = await db.RiderApplications.FindAsync([id], ct);
+        if (application is null || application.Status != "Submitted") return Results.Conflict(new { error = "The rider application must be completed and submitted before it can be reviewed." });
         var rider = await db.Riders.FindAsync([id], ct) ?? new RiderProfile { Id = id, Name = id };
         rider.KycStatus = body.Approved ? ReviewStatus.Approved : ReviewStatus.Rejected; rider.KycReviewedBy = Actor(user); rider.KycReviewedAt = DateTimeOffset.UtcNow;
         foreach (var document in await db.KycDocuments.Where(item => item.RiderId == id).ToListAsync(ct)) document.Status = rider.KycStatus;
+        if (application is not null) { application.Status = body.Approved ? "Approved" : "Rejected"; application.UpdatedAt = DateTimeOffset.UtcNow; }
         db.Riders.Update(rider); await db.SaveChangesAsync(ct); return Results.Ok(rider);
     }
     private static async Task<IResult> InventoryAlerts(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
@@ -300,8 +316,76 @@ public static class FeatureEndpoints
         return Results.Ok(rows);
     }
     private static async Task<IResult> Reports(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!IsAdmin(user) && !user.IsInRole("Manager")) return Results.Forbid(); return Results.Ok(new { totalOrders = await db.Orders.CountAsync(ct), deliveredOrders = await db.Orders.CountAsync(x => x.Status == OrderStatus.Delivered, ct), sales = await db.Orders.Where(x => x.PaymentCompleted || x.PaymentMethod == "COD").SumAsync(x => (decimal?)x.Total, ct) ?? 0, complaints = await db.Complaints.CountAsync(ct), refunds = await db.Refunds.SumAsync(x => (decimal?)x.Amount, ct) ?? 0, riders = await db.Riders.CountAsync(ct), shifts = await db.StaffShifts.CountAsync(ct) }); }
-    private static async Task<IResult> Coupons(MintoDbContext db, CancellationToken ct) => Results.Ok(await db.Coupons.Where(x => x.IsActive && x.ExpiresAt > DateTimeOffset.UtcNow).ToListAsync(ct));
-    private static async Task<IResult> CreateCoupon(CouponBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!IsAdmin(user)) return Results.Forbid(); var c = new Coupon { Code = body.Code.Trim().ToUpperInvariant(), Amount = body.Amount, MinimumOrderValue = body.MinimumOrderValue, ExpiresAt = body.ExpiresAt }; db.Coupons.Add(c); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/coupons/{c.Id}", c); }
+    private static async Task<IResult> Coupons(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!user.IsInRole("Customer")) return Results.Forbid();
+        var customerId = Actor(user); var hasOrders = await db.Orders.AnyAsync(item => item.CustomerId == customerId, ct);
+        var candidates = await db.Coupons.Where(item => item.IsActive && item.StartsAt <= DateTimeOffset.UtcNow && item.ExpiresAt > DateTimeOffset.UtcNow && (!item.NewCustomersOnly || !hasOrders)).ToListAsync(ct);
+        var available = new List<object>();
+        foreach (var coupon in candidates)
+        {
+            var uses = await db.CouponRedemptions.CountAsync(item => item.CouponId == coupon.Id, ct);
+            var customerUses = await db.CouponRedemptions.CountAsync(item => item.CouponId == coupon.Id && item.CustomerId == customerId, ct);
+            if ((!coupon.MaxRedemptions.HasValue || uses < coupon.MaxRedemptions.Value) && customerUses < coupon.MaxPerCustomer)
+                available.Add(new { coupon.Code, coupon.Amount, coupon.MinimumOrderValue, coupon.ExpiresAt, coupon.Campaign, coupon.NewCustomersOnly });
+        }
+        return Results.Ok(available);
+    }
+    private static async Task<IResult> ValidateCoupon(CouponValidationBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!user.IsInRole("Customer")) return Results.Forbid();
+        if (body.Subtotal <= 0 || string.IsNullOrWhiteSpace(body.Code)) return Results.BadRequest(new { error = "Enter a coupon code and a valid basket subtotal." });
+        var coupon = await db.Coupons.SingleOrDefaultAsync(item => item.Code == body.Code.Trim().ToUpperInvariant() && item.IsActive && item.StartsAt <= DateTimeOffset.UtcNow && item.ExpiresAt > DateTimeOffset.UtcNow, ct);
+        if (coupon is null) return Results.NotFound(new { error = "This coupon is invalid or expired." });
+        if (body.Subtotal < coupon.MinimumOrderValue) return Results.BadRequest(new { error = $"This coupon requires a minimum basket of ₹{coupon.MinimumOrderValue:0.00}." });
+        var uses = await db.CouponRedemptions.CountAsync(item => item.CouponId == coupon.Id, ct);
+        var customerUses = await db.CouponRedemptions.CountAsync(item => item.CouponId == coupon.Id && item.CustomerId == Actor(user), ct);
+        if ((coupon.MaxRedemptions.HasValue && uses >= coupon.MaxRedemptions.Value) || customerUses >= coupon.MaxPerCustomer || (coupon.NewCustomersOnly && await db.Orders.AnyAsync(item => item.CustomerId == Actor(user), ct)))
+            return Results.Conflict(new { error = "This offer has reached its redemption limit or is not available for your account." });
+        return Results.Ok(new { code = coupon.Code, subtotal = body.Subtotal, discount = Math.Min(coupon.Amount, body.Subtotal), payable = Math.Max(0, body.Subtotal - coupon.Amount) });
+    }
+    private static async Task<IResult> CreateCoupon(CouponBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!IsAdmin(user)) return Results.Forbid(); if (string.IsNullOrWhiteSpace(body.Code) || body.Amount <= 0 || body.MinimumOrderValue < 0 || body.ExpiresAt <= body.StartsAt || body.MaxRedemptions is < 1 || body.MaxPerCustomer < 1) return Results.BadRequest(new { error = "Coupon dates, amounts, and redemption limits must be valid." }); var c = new Coupon { Code = body.Code.Trim().ToUpperInvariant(), Amount = body.Amount, MinimumOrderValue = body.MinimumOrderValue, StartsAt = body.StartsAt, ExpiresAt = body.ExpiresAt, MaxRedemptions = body.MaxRedemptions, MaxPerCustomer = body.MaxPerCustomer, NewCustomersOnly = body.NewCustomersOnly, Campaign = body.Campaign }; db.Coupons.Add(c); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/coupons/{c.Id}", c); }
+    private static async Task<IResult> CouponHistory(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => user.IsInRole("Customer") ? Results.Ok(await db.CouponRedemptions.Where(item => item.CustomerId == Actor(user)).OrderByDescending(item => item.RedeemedAt).Select(item => new { item.Id, code = db.Coupons.Where(coupon => coupon.Id == item.CouponId).Select(coupon => coupon.Code).FirstOrDefault(), item.Discount, item.RedeemedAt, item.OrderId }).ToListAsync(ct)) : Results.Forbid();
+    private static async Task<IResult> CheckoutRules(MintoDbContext db, CancellationToken ct) => Results.Ok(await db.CheckoutRules.FindAsync([1], ct) ?? new CheckoutRule());
+    private static async Task<IResult> SaveCheckoutRules(CheckoutRuleBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!IsAdmin(user) && !user.IsInRole("Manager")) return Results.Forbid();
+        if (body.DeliveryCharge < 0 || body.HandlingCharge < 0 || body.FreeDeliveryMinimum < 0 || body.ReferralWalletCredit < 0 || body.MinimumScheduleMinutes < 0 || body.MaximumScheduleDays is < 1 or > 30 || body.ScheduleIntervalMinutes is < 15 or > 240)
+            return Results.BadRequest(new { error = "Checkout fees and delivery scheduling rules are invalid." });
+        var rule = await db.CheckoutRules.FindAsync([1], ct) ?? new CheckoutRule();
+        rule.DeliveryCharge = body.DeliveryCharge; rule.HandlingCharge = body.HandlingCharge; rule.FreeDeliveryMinimum = body.FreeDeliveryMinimum; rule.ReferralWalletCredit = body.ReferralWalletCredit; rule.MinimumScheduleMinutes = body.MinimumScheduleMinutes; rule.MaximumScheduleDays = body.MaximumScheduleDays; rule.ScheduleIntervalMinutes = body.ScheduleIntervalMinutes;
+        db.CheckoutRules.Update(rule); await db.SaveChangesAsync(ct); return Results.Ok(rule);
+    }
+    private static async Task<IResult> CustomerWallet(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!user.IsInRole("Customer")) return Results.Forbid();
+        var customerId = Actor(user);
+        var wallet = await db.CustomerWallets.FindAsync([customerId], ct);
+        var entries = await db.WalletEntries.Where(item => item.CustomerId == customerId).OrderByDescending(item => item.CreatedAt).Take(100).ToListAsync(ct);
+        return Results.Ok(new { balance = wallet?.Balance ?? 0m, entries });
+    }
+    private static async Task<IResult> Referrals(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!user.IsInRole("Customer")) return Results.Forbid();
+        var customerId = Actor(user);
+        var codeRow = await db.Referrals.FirstOrDefaultAsync(item => item.ReferrerId == customerId && item.ReferredCustomerId == null, ct);
+        if (codeRow is null) { codeRow = new Referral { ReferrerId = customerId, Code = $"MINTO{Guid.NewGuid():N}"[..15].ToUpperInvariant() }; db.Referrals.Add(codeRow); await db.SaveChangesAsync(ct); }
+        var history = await db.Referrals.Where(item => item.ReferrerId == customerId && item.ReferredCustomerId != null).OrderByDescending(item => item.Id).ToListAsync(ct);
+        var claimed = await db.Referrals.Where(item => item.ReferredCustomerId == customerId).Select(item => item.Code).FirstOrDefaultAsync(ct);
+        return Results.Ok(new { code = codeRow.Code, claimedCode = claimed, history });
+    }
+    private static async Task<IResult> ClaimReferral(ReferralClaimBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!user.IsInRole("Customer")) return Results.Forbid();
+        var customerId = Actor(user); var code = body.Code.Trim().ToUpperInvariant();
+        var source = await db.Referrals.FirstOrDefaultAsync(item => item.ReferredCustomerId == null && item.Code == code, ct);
+        if (source is null) return Results.NotFound(new { error = "Referral code was not found." });
+        if (source.ReferrerId == customerId) return Results.BadRequest(new { error = "You cannot use your own referral code." });
+        if (await db.Referrals.AnyAsync(item => item.ReferredCustomerId == customerId, ct)) return Results.Conflict(new { error = "A referral code has already been applied to this account." });
+        if (await db.Orders.AnyAsync(item => item.CustomerId == customerId, ct)) return Results.Conflict(new { error = "Referral codes must be applied before your first order." });
+        var claim = new Referral { ReferrerId = source.ReferrerId, Code = source.Code, ReferredCustomerId = customerId };
+        db.Referrals.Add(claim); await db.SaveChangesAsync(ct); return Results.Ok(new { claim.Code, claim.PointsAwarded });
+    }
     private static async Task<IResult> Loyalty(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => Results.Ok(await db.LoyaltyAccounts.FindAsync([Actor(user)], ct) ?? new LoyaltyAccount { CustomerId = Actor(user), Points = 0 });
     private static async Task<IResult> RedeemPoints(RedeemBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { var a = await db.LoyaltyAccounts.FindAsync([Actor(user)], ct) ?? new LoyaltyAccount { CustomerId = Actor(user) }; if (body.Points < 1 || a.Points < body.Points) return Results.BadRequest(new { error = "Insufficient loyalty points." }); a.Points -= body.Points; db.LoyaltyAccounts.Update(a); await db.SaveChangesAsync(ct); return Results.Ok(a); }
     private static async Task<IResult> SubscribePush(PushBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { var s = new PushSubscription { UserId = Actor(user), Endpoint = body.Endpoint, Platform = body.Platform }; db.PushSubscriptions.Add(s); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/push-subscriptions/{s.Id}", s); }
@@ -312,21 +396,89 @@ public static class FeatureEndpoints
     private static async Task<IResult> ListRiderIssues(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => IsAdmin(user) || user.IsInRole("Manager") ? Results.Ok(await db.RiderIssues.OrderByDescending(x => x.CreatedAt).Take(100).ToListAsync(ct)) : Results.Forbid();
     private static async Task<IResult> RiderRating(RatingBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); if (body.Score is < 1 or > 5) return Results.BadRequest(new { error = "Score must be between 1 and 5." }); var order = await db.Orders.FindAsync([body.OrderId], ct); if (order is null) return Results.NotFound(); if (order.CustomerId != Actor(user)) return Results.Forbid(); if (order.Status != OrderStatus.Delivered || order.RiderId is null) return Results.Conflict(new { error = "Rate a completed delivery." }); if (order.RiderId != body.RiderId) return Results.BadRequest(new { error = "The rider is not assigned to this order." }); var x = new Domain.RiderRating { OrderId = body.OrderId, CustomerId = Actor(user), RiderId = body.RiderId, Score = body.Score, Feedback = body.Feedback }; db.RiderRatings.Add(x); await db.SaveChangesAsync(ct); return Results.Ok(x); }
     private static async Task<IResult> Reminders(string id, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => Actor(user) == id || IsAdmin(user) ? Results.Ok(await db.VehicleReminders.Where(x => x.RiderId == id && !x.Completed).OrderBy(x => x.DueDate).ToListAsync(ct)) : Results.Forbid();
-    private static async Task<IResult> AddAddress(AddressBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); if (string.IsNullOrWhiteSpace(body.Label) || string.IsNullOrWhiteSpace(body.Address)) return Results.BadRequest(); if (body.IsDefault) { foreach (var saved in await db.CustomerAddresses.Where(a => a.CustomerId == Actor(user)).ToListAsync(ct)) saved.IsDefault = false; } var x = new CustomerAddress { CustomerId = Actor(user), Label = body.Label, Address = body.Address, IsDefault = body.IsDefault }; db.CustomerAddresses.Add(x); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/addresses/{x.Id}", x); }
+    private static async Task<IResult> AddAddress(AddressBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); if (string.IsNullOrWhiteSpace(body.Label) || string.IsNullOrWhiteSpace(body.Address)) return Results.BadRequest(); if (body.IsDefault) { foreach (var saved in await db.CustomerAddresses.Where(a => a.CustomerId == Actor(user)).ToListAsync(ct)) saved.IsDefault = false; } var x = new CustomerAddress { CustomerId = Actor(user), Label = body.Label.Trim(), Address = body.Address.Trim(), Latitude = body.Latitude, Longitude = body.Longitude, IsDefault = body.IsDefault, ReceiverName = body.ReceiverName?.Trim(), ReceiverPhone = body.ReceiverPhone?.Trim() }; db.CustomerAddresses.Add(x); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/addresses/{x.Id}", x); }
     private static async Task<IResult> Addresses(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => Results.Ok(await db.CustomerAddresses.Where(x => x.CustomerId == Actor(user)).ToListAsync(ct));
+    private static async Task<IResult> UpdateAddress(Guid id, AddressBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); if (string.IsNullOrWhiteSpace(body.Label) || string.IsNullOrWhiteSpace(body.Address)) return Results.BadRequest(new { error = "Address label and full address are required." }); var customerId = Actor(user); var address = await db.CustomerAddresses.SingleOrDefaultAsync(item => item.Id == id && item.CustomerId == customerId, ct); if (address is null) return Results.NotFound(); if (body.IsDefault) foreach (var other in await db.CustomerAddresses.Where(item => item.CustomerId == customerId && item.Id != id).ToListAsync(ct)) other.IsDefault = false; address.Label = body.Label.Trim(); address.Address = body.Address.Trim(); address.Latitude = body.Latitude; address.Longitude = body.Longitude; address.IsDefault = body.IsDefault; address.ReceiverName = body.ReceiverName?.Trim(); address.ReceiverPhone = body.ReceiverPhone?.Trim(); await db.SaveChangesAsync(ct); return Results.Ok(address); }
+    private static async Task<IResult> RemoveAddress(Guid id, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); var customerId = Actor(user); var address = await db.CustomerAddresses.SingleOrDefaultAsync(item => item.Id == id && item.CustomerId == customerId, ct); if (address is null) return Results.NotFound(); var wasDefault = address.IsDefault; db.CustomerAddresses.Remove(address); if (wasDefault && await db.CustomerAddresses.AnyAsync(item => item.CustomerId == customerId && item.Id != id, ct)) { var next = await db.CustomerAddresses.Where(item => item.CustomerId == customerId && item.Id != id).OrderBy(item => item.Label).FirstAsync(ct); next.IsDefault = true; } await db.SaveChangesAsync(ct); return Results.NoContent(); }
     private static async Task<IResult> Wishlist(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => Results.Ok(await db.WishlistItems.Where(x => x.CustomerId == Actor(user)).OrderByDescending(x => x.CreatedAt).ToListAsync(ct));
     private static async Task<IResult> AddWishlist(GuidProductBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { var customerId = Actor(user); if (!await db.WishlistItems.AnyAsync(x => x.CustomerId == customerId && x.ProductId == body.ProductId, ct)) { db.WishlistItems.Add(new WishlistItem { CustomerId = customerId, ProductId = body.ProductId }); await db.SaveChangesAsync(ct); } return Results.Ok(await db.WishlistItems.SingleAsync(x => x.CustomerId == customerId && x.ProductId == body.ProductId, ct)); }
     private static async Task<IResult> RemoveWishlist(Guid productId, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { var item = await db.WishlistItems.SingleOrDefaultAsync(x => x.CustomerId == Actor(user) && x.ProductId == productId, ct); if (item is null) return Results.NotFound(); db.WishlistItems.Remove(item); await db.SaveChangesAsync(ct); return Results.NoContent(); }
-    private static async Task<IResult> ProductReview(ReviewProductBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); if (body.Score is < 1 or > 5) return Results.BadRequest(new { error = "Score must be between 1 and 5." }); var order = await db.Orders.FindAsync([body.OrderId], ct); if (order is null) return Results.NotFound(); if (order.CustomerId != Actor(user)) return Results.Forbid(); var x = new Domain.ProductReview { ProductId = body.ProductId, OrderId = body.OrderId, CustomerId = Actor(user), Score = body.Score, Comment = body.Comment }; db.ProductReviews.Add(x); await db.SaveChangesAsync(ct); return Results.Ok(x); }
+    private static async Task<IResult> ProductReview(ReviewProductBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); if (body.Score is < 1 or > 5) return Results.BadRequest(new { error = "Score must be between 1 and 5." }); var order = await db.Orders.FindAsync([body.OrderId], ct); if (order is null) return Results.NotFound(); if (order.CustomerId != Actor(user)) return Results.Forbid(); if (order.Status != OrderStatus.Delivered) return Results.Conflict(new { error = "Product reviews are available after delivery." }); if (!await db.OrderLines.AnyAsync(line => line.OrderId == body.OrderId && line.ProductId == body.ProductId, ct)) return Results.BadRequest(new { error = "The product was not included in this order." }); if (await db.ProductReviews.AnyAsync(review => review.OrderId == body.OrderId && review.ProductId == body.ProductId && review.CustomerId == Actor(user), ct)) return Results.Conflict(new { error = "This product has already been reviewed for this order." }); var x = new Domain.ProductReview { ProductId = body.ProductId, OrderId = body.OrderId, CustomerId = Actor(user), Score = body.Score, Comment = body.Comment?.Trim() }; db.ProductReviews.Add(x); await db.SaveChangesAsync(ct); return Results.Ok(x); }
     private static async Task<IResult> Subscription(SubscriptionBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); if (string.IsNullOrWhiteSpace(body.ProductName) || body.Quantity < 1 || body.Quantity > 100 || body.Frequency is not ("Daily" or "Weekly" or "Monthly") || body.NextDelivery <= DateTimeOffset.UtcNow) return Results.BadRequest(new { error = "Provide a product, valid quantity, frequency and future delivery date." }); var x = new CustomerSubscription { CustomerId = Actor(user), ProductName = body.ProductName, Quantity = body.Quantity, Frequency = body.Frequency, NextDelivery = body.NextDelivery }; db.Subscriptions.Add(x); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/subscriptions/{x.Id}", x); }
     private static async Task<IResult> Subscriptions(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => Results.Ok(await db.Subscriptions.Where(x => x.CustomerId == Actor(user)).ToListAsync(ct));
     private static async Task<IResult> Support(SupportBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); if (string.IsNullOrWhiteSpace(body.Message)) return Results.BadRequest(); if (body.OrderId is not null && !await db.Orders.AnyAsync(o => o.Id == body.OrderId && o.CustomerId == Actor(user), ct)) return Results.Forbid(); var x = new SupportMessage { CustomerId = Actor(user), OrderId = body.OrderId, Message = body.Message }; db.SupportMessages.Add(x); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/support/{x.Id}", x); }
     private static async Task<IResult> SupportList(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => IsAdmin(user) || user.IsInRole("Manager") ? Results.Ok(await db.SupportMessages.OrderBy(x => x.SentAt).ToListAsync(ct)) : Results.Ok(await db.SupportMessages.Where(x => x.CustomerId == Actor(user)).OrderBy(x => x.SentAt).ToListAsync(ct));
     private static async Task<IResult> Payment(PaymentBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!user.IsInRole("Customer")) return Results.Forbid(); if (body.Amount <= 0) return Results.BadRequest(new { error = "Payment amount must be positive." }); var order = await db.Orders.FindAsync([body.OrderId], ct); if (order is null) return Results.NotFound(); if (order.CustomerId != Actor(user)) return Results.Forbid(); if (body.Amount != order.Total || body.Method != order.PaymentMethod) return Results.BadRequest(); var existing = await db.Payments.FirstOrDefaultAsync(p => p.OrderId == order.Id, ct); if (existing is not null) return Results.Ok(existing); var x = new PaymentRecord { OrderId = body.OrderId, CustomerId = Actor(user), Method = body.Method, Amount = body.Amount, Status = body.Method == "COD" ? "PendingAtDelivery" : "Pending" }; db.Payments.Add(x); await db.SaveChangesAsync(ct); return Results.Ok(x); }
-    private static async Task<IResult> CancelOrder(Guid id, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { var o = await db.Orders.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == id && x.CustomerId == Actor(user), ct); if (o is null) return Results.NotFound(); if (o.Status is not (OrderStatus.Placed or OrderStatus.Picking)) return Results.BadRequest(new { error = "Order can no longer be cancelled." }); o.Status = OrderStatus.Cancelled; foreach (var l in o.Lines) { var stock = await db.Inventory.FindAsync([l.ProductId], ct); if (stock is not null) { stock.Available += l.Quantity; stock.Reserved = Math.Max(0, stock.Reserved - l.Quantity); } } await db.SaveChangesAsync(ct); return Results.Ok(o); }
+    private static async Task<IResult> CancelOrder(Guid id, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { var o = await db.Orders.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == id && x.CustomerId == Actor(user), ct); if (o is null) return Results.NotFound(); if (o.Status is not (OrderStatus.Placed or OrderStatus.Picking)) return Results.BadRequest(new { error = "Order can no longer be cancelled." }); o.Status = OrderStatus.Cancelled; foreach (var l in o.Lines) { var stock = await db.Inventory.FindAsync([l.ProductId], ct); if (stock is not null) { stock.Available += l.Quantity; stock.Reserved = Math.Max(0, stock.Reserved - l.Quantity); } } if (o.WalletApplied > 0) { var wallet = await db.CustomerWallets.FindAsync([o.CustomerId], ct) ?? new CustomerWallet { CustomerId = o.CustomerId }; wallet.Balance += o.WalletApplied; db.CustomerWallets.Update(wallet); db.WalletEntries.Add(new WalletEntry { CustomerId = o.CustomerId, OrderId = o.Id, Amount = o.WalletApplied, Type = "OrderRefund", Description = "Wallet returned after order cancellation" }); } await db.SaveChangesAsync(ct); return Results.Ok(o); }
     private static async Task<IResult> Preferences(PreferenceBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { var x = await db.CustomerPreferences.FindAsync([Actor(user)], ct) ?? new CustomerPreference { CustomerId = Actor(user) }; x.Language = body.Language; x.DarkMode = body.DarkMode; x.PushEnabled = body.PushEnabled; db.CustomerPreferences.Update(x); await db.SaveChangesAsync(ct); return Results.Ok(x); }
     private static async Task<IResult> GetPreferences(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => Results.Ok(await db.CustomerPreferences.FindAsync([Actor(user)], ct) ?? new CustomerPreference { CustomerId = Actor(user) });
     private static async Task<IResult> Stores(MintoDbContext db, CancellationToken ct) => Results.Ok(await db.Stores.ToListAsync(ct));
+    private static async Task<IResult> Serviceability(decimal latitude, decimal longitude, MintoDbContext db, CancellationToken ct)
+    {
+        if (latitude is < -90 or > 90 || longitude is < -180 or > 180) return Results.BadRequest(new { error = "Coordinates are outside valid ranges." });
+        var now = TimeOnly.FromDateTime(DateTime.Now);
+        var stores = await db.Stores.Where(store => store.IsOpen).ToListAsync(ct);
+        var eligible = stores.Select(store => new
+        {
+            store.Id, store.Name, store.Address,
+            DistanceKm = DistanceKm((double)latitude, (double)longitude, (double)store.Latitude, (double)store.Longitude),
+            IsOpenNow = store.OpensAt <= store.ClosesAt ? now >= store.OpensAt && now <= store.ClosesAt : now >= store.OpensAt || now <= store.ClosesAt,
+            store.DeliveryRadiusKm
+        }).Where(store => store.IsOpenNow && (decimal)store.DistanceKm <= store.DeliveryRadiusKm)
+          .OrderBy(store => store.DistanceKm).ToArray();
+        var closest = eligible.FirstOrDefault();
+        return Results.Ok(new { serviceable = closest is not null, store = closest, checkedAt = DateTimeOffset.UtcNow });
+    }
+    private static async Task<IResult> ServiceabilityForAddress(string address, MintoDbContext db, AddressGeocodingService geocoder, Microsoft.AspNetCore.Hosting.IWebHostEnvironment environment, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return Results.BadRequest(new { error = "Enter your complete delivery address." });
+        var stores = await db.Stores.Where(store => store.IsOpen).ToListAsync(ct);
+        GeocodedAddress? location = null;
+        var usedLocalStoreMatch = false;
+        if (environment.IsDevelopment())
+        {
+            var localStore = FindLocalStoreAddressMatch(address, stores);
+            if (localStore is not null)
+            {
+                location = new GeocodedAddress(localStore.Latitude, localStore.Longitude, $"{address} (local demo location near {localStore.Name})");
+                usedLocalStoreMatch = true;
+            }
+        }
+        if (location is null)
+        {
+            try { location = await geocoder.FindAsync(address, ct); }
+            catch (HttpRequestException) when (!environment.IsDevelopment()) { return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Address lookup is temporarily unavailable."); }
+            catch (HttpRequestException) { }
+        }
+        if (location is null) return Results.BadRequest(new { error = "We could not find that address. Add the area, town and PIN code, then try again." });
+        var now = TimeOnly.FromDateTime(DateTime.Now);
+        var eligible = stores.Select(store => new
+        {
+            store.Id, store.Name, store.Address,
+            DistanceKm = DistanceKm((double)location.Latitude, (double)location.Longitude, (double)store.Latitude, (double)store.Longitude),
+            IsOpenNow = usedLocalStoreMatch || (store.OpensAt <= store.ClosesAt ? now >= store.OpensAt && now <= store.ClosesAt : now >= store.OpensAt || now <= store.ClosesAt),
+            store.DeliveryRadiusKm
+        }).Where(store => store.IsOpenNow && (decimal)store.DistanceKm <= store.DeliveryRadiusKm)
+          .OrderBy(store => store.DistanceKm).ToArray();
+        var closest = eligible.FirstOrDefault();
+        return Results.Ok(new { serviceable = closest is not null, resolvedAddress = location.DisplayName, latitude = location.Latitude, longitude = location.Longitude, store = closest, checkedAt = DateTimeOffset.UtcNow });
+    }
+    private static StoreBranch? FindLocalStoreAddressMatch(string address, IEnumerable<StoreBranch> stores)
+    {
+        var addressTokens = System.Text.RegularExpressions.Regex.Matches(address, @"[\p{L}\p{N}]{5,}")
+            .Select(match => match.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var genericRoadTerms = new HashSet<string>(["main", "road", "street", "avenue", "highway", "market", "branch", "store"], StringComparer.OrdinalIgnoreCase);
+        return stores.FirstOrDefault(store => System.Text.RegularExpressions.Regex.Matches(store.Address, @"[\p{L}\p{N}]{5,}")
+            .Select(match => match.Value).Any(token => !genericRoadTerms.Contains(token) && addressTokens.Contains(token)));
+    }
+    private static double DistanceKm(double latitude1, double longitude1, double latitude2, double longitude2)
+    {
+        const double earthRadius = 6371;
+        var dLat = (latitude2 - latitude1) * Math.PI / 180;
+        var dLon = (longitude2 - longitude1) * Math.PI / 180;
+        var a = Math.Pow(Math.Sin(dLat / 2), 2) + Math.Cos(latitude1 * Math.PI / 180) * Math.Cos(latitude2 * Math.PI / 180) * Math.Pow(Math.Sin(dLon / 2), 2);
+        return earthRadius * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+    }
     private static bool CanManage(ClaimsPrincipal user) => IsAdmin(user) || user.IsInRole("Manager");
     private static async Task<IResult> ManagedProducts(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => CanManage(user) ? Results.Ok(await db.Products.Join(db.Inventory, p => p.Id, i => i.ProductId, (p, i) => new { p.Id, p.Name, p.Category, p.Price, p.IsActive, i.Available, i.Reserved }).OrderBy(x => x.Category).ToListAsync(ct)) : Results.Forbid();
     private static async Task<IResult> CreateManagedProduct(ManagedProductBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!CanManage(user)) return Results.Forbid(); var p = new Product { Name = body.Name, Category = body.Category, Price = body.Price, IsActive = body.IsActive }; db.Products.Add(p); db.Inventory.Add(new InventoryItem { ProductId = p.Id, Available = body.Stock }); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/catalog/products/{p.Id}", p); }
@@ -372,14 +524,17 @@ public sealed record ShiftBody(string StaffId, string Role, string StoreId, Date
 public sealed record GigBody(string Title, string Area, DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal MinimumHourlyPay, decimal MaximumHourlyPay, decimal? Incentive = null, decimal? ExtraCharge = null, string? Note = null);
 public sealed record AttendanceBody(AttendanceStatus Status);
 public sealed record SettlementBody(string RiderId, decimal ExpectedAmount, decimal CollectedAmount, string? StoreId = null);
-public sealed record CouponBody(string Code, decimal Amount, decimal MinimumOrderValue, DateTimeOffset ExpiresAt);
+public sealed record CouponBody(string Code, decimal Amount, decimal MinimumOrderValue, DateTimeOffset ExpiresAt, DateTimeOffset StartsAt = default, int? MaxRedemptions = null, int MaxPerCustomer = 1, bool NewCustomersOnly = false, string? Campaign = null);
+public sealed record CouponValidationBody(string Code, decimal Subtotal);
+public sealed record ReferralClaimBody(string Code);
+public sealed record CheckoutRuleBody(decimal DeliveryCharge, decimal HandlingCharge, decimal FreeDeliveryMinimum, int MinimumScheduleMinutes, int MaximumScheduleDays, int ScheduleIntervalMinutes, decimal ReferralWalletCredit = 0);
 public sealed record RedeemBody(int Points);
 public sealed record PushBody(string Endpoint, string? Platform);
 public sealed record QualityBody(bool FreshnessPassed, bool DamageFree, decimal? ConfirmedWeight, string? PhotoData, bool PackingComplete);
 public sealed record HandoverBody(string RiderId, string? SignatureData, string? PickupOtp);
 public sealed record RiderIssueBody(Guid? OrderId, string Type, string Description);
 public sealed record RatingBody(Guid OrderId, string RiderId, int Score, string? Feedback);
-public sealed record AddressBody(string Label, string Address, bool IsDefault);
+public sealed record AddressBody(string Label, string Address, bool IsDefault, decimal? Latitude = null, decimal? Longitude = null, string? ReceiverName = null, string? ReceiverPhone = null);
 public sealed record GuidProductBody(Guid ProductId);
 public sealed record ReviewProductBody(Guid ProductId, Guid OrderId, int Score, string? Comment);
 public sealed record SubscriptionBody(string ProductName, int Quantity, string Frequency, DateTimeOffset NextDelivery);

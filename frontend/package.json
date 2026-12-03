@@ -1,0 +1,23 @@
+{
+  "name": "minto-frontend",
+  "private": true,
+  "workspaces": [
+    "apps/admin-panel"
+  ],
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "npm --workspace @minto/admin-panel run dev",
+    "dev:customer": "pnpm --filter @minto/customer-app dev",
+    "build:customer": "pnpm --filter @minto/customer-app build",
+    "build:all": "node scripts/build-all.mjs",
+    "test:e2e": "playwright test",
+    "lint": "eslint .",
+    "dev:admin": "npm --workspace @minto/admin-panel run dev",
+    "build:admin": "npm --workspace @minto/admin-panel run build"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "eslint": "^9.16.0",
+    "typescript": "^5.7.2"
+  }
+}

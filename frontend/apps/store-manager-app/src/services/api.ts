@@ -1,0 +1,6 @@
+import type {ManagerSession} from '../types';
+const base=import.meta.env.VITE_API_URL||'http://localhost:5080/api/v1';
+export function getSession():ManagerSession|null{try{return JSON.parse(localStorage.getItem('minto_manager_session')||'null') as ManagerSession|null}catch{return null}}
+export function saveSession(value:ManagerSession){localStorage.setItem('minto_manager_session',JSON.stringify(value));localStorage.setItem('minto_session',JSON.stringify(value))}
+export function clearSession(){localStorage.removeItem('minto_manager_session');localStorage.removeItem('minto_session')}
+export async function api<T>(path:string,body?:unknown,method=body===undefined?'GET':'POST'):Promise<T>{const session=getSession();const response=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(session?.accessToken?{Authorization:`Bearer ${session.accessToken}`}:{})},body:body===undefined?undefined:JSON.stringify(body)});if(!response.ok){let message=response.status===401?'Your session expired. Sign in again.':response.status===403?'Your manager account does not have access to this action.':'The request could not be completed.';try{const error=await response.json();message=error.detail||error.error||error.message||message}catch{/* use status message */}throw new Error(message)}return response.status===204?undefined as T:response.json() as Promise<T>}

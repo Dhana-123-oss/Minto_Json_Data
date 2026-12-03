@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
-using Minto.Api.Data;
+using Minto.Infrastructure.Persistence;
 
 namespace Minto.Api.Commerce.Cart;
 

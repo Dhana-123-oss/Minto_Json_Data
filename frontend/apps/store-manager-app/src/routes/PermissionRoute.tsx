@@ -1,0 +1,1 @@
+import type{ReactNode}from'react';export function PermissionRoute({allowed,children}:{allowed:boolean;children:ReactNode}){return allowed?children:<p role="status">Your account does not have permission to view this page.</p>}

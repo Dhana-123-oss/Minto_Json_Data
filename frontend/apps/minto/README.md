@@ -2,6 +2,23 @@
 
 React/Vite application for customer shopping and picker, rider, and admin operations.
 
+## Source layout
+
+```text
+src/
+├── app/                 Application composition and role switching
+├── features/
+│   ├── customer/        Customer order history, addresses, and service screens
+│   └── staff/           Picker and rider workspaces
+├── shared/
+│   ├── api/             Shared API client and session helpers
+│   └── data/            Seed/demo catalogue and role data
+├── styles/              Global and feature stylesheets
+└── main.tsx             Browser entry point
+```
+
+The customer storefront and role dashboards are currently composed in `src/app/MintoApp.tsx`; feature-specific components and shared resources live in their own folders. This keeps the current single-app deployment intact while making further feature extraction straightforward.
+
 ## Role-based application
 
 - `customer@minto.local`: storefront, JSON catalogue, search, cart, checkout, and order history.

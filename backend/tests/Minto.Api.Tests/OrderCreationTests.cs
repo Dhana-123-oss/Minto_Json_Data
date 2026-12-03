@@ -1,9 +1,10 @@
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Minto.Api.Commerce.Orders;
-using Minto.Api.Data;
-using Minto.Api.Domain;
-using Minto.Api.Features;
+using Minto.Infrastructure.Persistence;
+using Minto.Domain;
+using Minto.Application.Features.Orders.Commands;
+using Minto.Application.Features.Orders.Handlers;
 using Xunit;
 
 namespace Minto.Api.Tests;
@@ -23,8 +24,7 @@ public sealed class OrderCreationTests
         await db.SaveChangesAsync();
 
         var order = await new CreateOrderHandler(db).Handle(new CreateOrderCommand(
-            new CreateOrderRequest("12 Minto Street", "COD", [new CreateOrderLine(product.Id, 2)]),
-            "customer-1", "checkout-1"), CancellationToken.None);
+            "12 Minto Street", "COD", [new CreateOrderItem(product.Id, 2)], null, "customer-1", "checkout-1"), CancellationToken.None);
 
         Assert.Equal(OrderStatus.Placed, order.Status);
         Assert.Equal(2, order.Lines.Single().Quantity);
@@ -40,7 +40,7 @@ public sealed class OrderCreationTests
         db.Products.Add(product);
         db.Inventory.Add(new InventoryItem { ProductId = product.Id, Available = 4 });
         await db.SaveChangesAsync();
-        var command = new CreateOrderCommand(new CreateOrderRequest("12 Minto Street", "COD", [new CreateOrderLine(product.Id, 1)]), "customer-1", "same-key");
+        var command = new CreateOrderCommand("12 Minto Street", "COD", [new CreateOrderItem(product.Id, 1)], null, "customer-1", "same-key");
 
         var first = await new CreateOrderHandler(db).Handle(command, CancellationToken.None);
         var second = await new CreateOrderHandler(db).Handle(command, CancellationToken.None);
@@ -57,9 +57,8 @@ public sealed class OrderCreationTests
         db.Products.Add(product);
         db.Inventory.Add(new InventoryItem { ProductId = product.Id, Available = 4 });
         await db.SaveChangesAsync();
-        var request = new CreateOrderRequest("12 Minto Street", "COD", [new CreateOrderLine(product.Id, 1)]);
-        var first = await new CreateOrderHandler(db).Handle(new(request, "customer-1", "shared-key"), CancellationToken.None);
-        var second = await new CreateOrderHandler(db).Handle(new(request, "customer-2", "shared-key"), CancellationToken.None);
+        var first = await new CreateOrderHandler(db).Handle(new("12 Minto Street", "COD", [new CreateOrderItem(product.Id, 1)], null, "customer-1", "shared-key"), CancellationToken.None);
+        var second = await new CreateOrderHandler(db).Handle(new("12 Minto Street", "COD", [new CreateOrderItem(product.Id, 1)], null, "customer-2", "shared-key"), CancellationToken.None);
         Assert.NotEqual(first.Id, second.Id);
         Assert.Equal("customer-2", second.CustomerId);
         Assert.Equal(2, (await db.Inventory.SingleAsync()).Available);
@@ -73,8 +72,8 @@ public sealed class OrderCreationTests
         db.Products.Add(product);
         db.Inventory.Add(new InventoryItem { ProductId = product.Id, Available = 4 });
         await db.SaveChangesAsync();
-        var request = new CreateOrderRequest("12 Minto Street", "COD", [new CreateOrderLine(product.Id, 1), new CreateOrderLine(Guid.NewGuid(), 1)]);
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => new CreateOrderHandler(db).Handle(new(request, "customer-1", null), CancellationToken.None));
+        var command = new CreateOrderCommand("12 Minto Street", "COD", [new CreateOrderItem(product.Id, 1), new CreateOrderItem(Guid.NewGuid(), 1)], null, "customer-1", null);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => new CreateOrderHandler(db).Handle(command, CancellationToken.None));
         await db.SaveChangesAsync();
         Assert.Empty(await db.Orders.ToListAsync());
         Assert.Equal(4, (await db.Inventory.SingleAsync()).Available);

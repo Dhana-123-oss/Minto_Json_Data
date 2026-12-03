@@ -1,0 +1,1 @@
+export function RevenueCard({value}:{value:number}){return <article className="metric-card"><span className="metric-icon revenue">₹</span><small>Revenue recorded</small><b>₹{value.toLocaleString('en-IN',{maximumFractionDigits:0})}</b><em>Paid and COD orders</em></article>}

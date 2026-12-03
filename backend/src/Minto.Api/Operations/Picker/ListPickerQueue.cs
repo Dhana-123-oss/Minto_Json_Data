@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
-using Minto.Api.Data;
+using Minto.Infrastructure.Persistence;
 using Minto.Api.Commerce.Orders;
-using Minto.Api.Domain;
+using Minto.Domain;
 
 namespace Minto.Api.Operations.Picker;
 

@@ -1,0 +1,1 @@
+export function ActiveOrdersCard({value,delayed}:{value:number;delayed:number}){return <article className="metric-card"><span className="metric-icon orders">▦</span><small>Active orders</small><b>{value}</b><em>{delayed?`${delayed} past their delivery deadline`:'Orders currently in progress'}</em></article>}

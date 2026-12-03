@@ -1,8 +1,8 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Minto.Api.Commerce.Cart;
-using Minto.Api.Data;
-using Minto.Api.Domain;
+using Minto.Infrastructure.Persistence;
+using Minto.Domain;
 using Xunit;
 
 namespace Minto.Api.Tests;

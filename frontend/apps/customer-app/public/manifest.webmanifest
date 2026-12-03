@@ -1,0 +1,12 @@
+{
+  "name": "Minto Customer",
+  "short_name": "Minto",
+  "description": "Fresh groceries and everyday essentials, close by.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fffdf8",
+  "theme_color": "#1c4935",
+  "icons": [
+    { "src": "/icons/minto.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

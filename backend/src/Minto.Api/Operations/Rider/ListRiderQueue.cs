@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using Minto.Api.Commerce.Orders;
-using Minto.Api.Data;
-using Minto.Api.Domain;
+using Minto.Infrastructure.Persistence;
+using Minto.Domain;
 
 namespace Minto.Api.Operations.Rider;
 
@@ -21,7 +21,7 @@ public static class ListRiderQueue
         var admin = user.IsInRole("Admin");
         return Results.Ok((await db.Orders.Include(order => order.Lines)
             .Where(order => (order.Status == OrderStatus.ReadyForPickup || order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted || order.Status == OrderStatus.OutForDelivery)
-                && (admin || order.RiderId == actor || (order.Status == OrderStatus.ReadyForPickup && order.RiderId == null)))
+                && (admin || order.RiderId == actor))
             .OrderBy(order => order.CreatedAt).ToArrayAsync(ct)).Select(order => OrderResponse.From(order) with { PickupCode = null }).ToArray());
     }
 }

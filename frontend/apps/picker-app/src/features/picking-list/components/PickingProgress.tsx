@@ -1,0 +1,1 @@
+export function PickingProgress({ picked, total }: { picked: number; total: number }) { const percent=total?Math.round((picked/total)*100):0;return <div className="progress-wrap"><div><b>{picked} of {total} items verified</b><span>{percent}%</span></div><div className="progress-track"><i style={{width:`${percent}%`}}/></div></div>; }

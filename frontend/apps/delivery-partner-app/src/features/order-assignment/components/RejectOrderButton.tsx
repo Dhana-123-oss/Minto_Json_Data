@@ -1,0 +1,1 @@
+export function RejectOrderButton({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) { return <button className="button-secondary" disabled={disabled} onClick={onClick}>Pass on this order</button>; }

@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Minto.Api.Data;
+using Minto.Infrastructure.Persistence;
 using System.Security.Claims;
 
 namespace Minto.Api.Commerce.Orders;
@@ -16,17 +16,29 @@ public static class ListOrders
 
     private static async Task<IResult> HandleAsync(ClaimsPrincipal user, MintoDbContext db, CancellationToken ct) =>
         Results.Ok((await db.Orders.Include(order => order.Lines).Where(order => order.CustomerId == user.FindFirstValue(ClaimTypes.NameIdentifier))
-            .OrderByDescending(order => order.CreatedAt).ToArrayAsync(ct)).Select(OrderResponse.From).ToArray());
+            .OrderByDescending(order => order.CreatedAt).ToArrayAsync(ct)).Select(order => OrderResponse.From(order) with
+            {
+                DeliveryOtp = order.RequiresOpenBoxDelivery && order.Status != Minto.Domain.OrderStatus.Delivered ? order.DeliveryOtp : null
+            }).ToArray());
 }
 
 /// <summary>An order response.</summary>
-public sealed record OrderResponse(Guid Id, string CustomerId, string Address, Minto.Api.Domain.OrderStatus Status,
+public sealed record OrderResponse(Guid Id, string CustomerId, string Address, Minto.Domain.OrderStatus Status,
     string PaymentMethod, bool PaymentCompleted, decimal Total, DateTimeOffset CreatedAt,
     string? StoreId, string? PickerId, string? RiderId, string? PickupCode, DateTimeOffset? DeliveryDeadline, bool IsPriority, OrderLineResponse[] Lines)
 {
-    public static OrderResponse From(Minto.Api.Domain.Order order) => new(order.Id, order.CustomerId, order.Address, order.Status,
+    public bool RequiresOpenBoxDelivery { get; init; }
+    public string? DeliveryOtp { get; init; }
+    public decimal DeliveryCharge { get; init; }
+    public decimal HandlingCharge { get; init; }
+    public decimal CouponDiscount { get; init; }
+    public decimal WalletApplied { get; init; }
+    public DateTimeOffset? ScheduledFor { get; init; }
+
+    public static OrderResponse From(Minto.Domain.Order order) => new(order.Id, order.CustomerId, order.Address, order.Status,
         order.PaymentMethod, order.PaymentCompleted, order.Total, order.CreatedAt, order.StoreId, order.PickerId, order.RiderId, order.PickupCode, order.DeliveryDeadline, order.IsPriority,
-        order.Lines.Select(line => new OrderLineResponse(line.ProductId, line.ProductName, line.Quantity, line.UnitPrice)).ToArray());
+        order.Lines.Select(line => new OrderLineResponse(line.ProductId, line.ProductName, line.Quantity, line.UnitPrice)).ToArray())
+        { RequiresOpenBoxDelivery = order.RequiresOpenBoxDelivery, DeliveryCharge = order.DeliveryCharge, HandlingCharge = order.HandlingCharge, CouponDiscount = order.CouponDiscount, WalletApplied = order.WalletApplied, ScheduledFor = order.ScheduledFor };
 }
 
 /// <summary>An order line response.</summary>

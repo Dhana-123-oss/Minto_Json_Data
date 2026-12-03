@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
-using Minto.Api.Data;
-using Minto.Api.Domain;
+using Minto.Infrastructure.Persistence;
+using Minto.Domain;
 
 namespace Minto.Api.Commerce.Cart;
 
@@ -25,14 +25,20 @@ public static class GetCart
 /// <summary>Cart response with authoritative product prices.</summary>
 public sealed record CartResponse(Guid? Id, CartItemResponse[] Items, decimal Subtotal)
 {
-    public static async Task<CartResponse> FromAsync(Minto.Api.Domain.Cart? cart, MintoDbContext db, CancellationToken ct)
+    public static async Task<CartResponse> FromAsync(Minto.Domain.Cart? cart, MintoDbContext db, CancellationToken ct)
     {
         if (cart is null) return new(null, [], 0);
         var products = await db.Products.Where(product => cart.Lines.Select(line => line.ProductId).Contains(product.Id)).ToDictionaryAsync(product => product.Id, ct);
-        var items = cart.Lines.Where(line => products.ContainsKey(line.ProductId)).Select(line => new CartItemResponse(line.ProductId, products[line.ProductId].Name, products[line.ProductId].Category, products[line.ProductId].Price, line.Quantity, products[line.ProductId].IsActive)).ToArray();
+        var stock = await db.Inventory.Where(item => cart.Lines.Select(line => line.ProductId).Contains(item.ProductId)).ToDictionaryAsync(item => item.ProductId, ct);
+        var items = cart.Lines.Where(line => products.ContainsKey(line.ProductId)).Select(line =>
+        {
+            var product = products[line.ProductId];
+            var availableQuantity = stock.TryGetValue(line.ProductId, out var inventory) && product.IsActive ? inventory.Available : 0;
+            return new CartItemResponse(line.ProductId, product.Name, product.Category, product.Price, line.Quantity, availableQuantity > 0, availableQuantity);
+        }).ToArray();
         return new(cart.Id, items, items.Sum(item => item.UnitPrice * item.Quantity));
     }
 }
 
 /// <summary>A persisted cart line.</summary>
-public sealed record CartItemResponse(Guid ProductId, string ProductName, string Category, decimal UnitPrice, int Quantity, bool Available);
+public sealed record CartItemResponse(Guid ProductId, string ProductName, string Category, decimal UnitPrice, int Quantity, bool Available, int AvailableQuantity);

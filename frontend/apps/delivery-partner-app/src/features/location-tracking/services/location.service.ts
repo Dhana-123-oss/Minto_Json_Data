@@ -1,0 +1,2 @@
+export type Coordinates = { latitude: number; longitude: number };
+export function currentLocation(): Promise<Coordinates> { return new Promise((resolve, reject) => { if (!navigator.geolocation) return reject(new Error('Location is unavailable on this device.')); navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }), () => reject(new Error('Allow location access to share your delivery location.')), { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }); }); }
