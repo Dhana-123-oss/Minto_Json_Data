@@ -23,7 +23,7 @@ public static class ListProducts
         }
         if (!string.IsNullOrWhiteSpace(category)) products = products.Where(product => product.Category == category.Trim());
         var result = await products.OrderBy(product => product.Category).ThenBy(product => product.Name)
-            .Select(product => new ProductResponse(product.Id, product.Name, product.Category, product.Price,
+            .Select(product => new ProductResponse(product.Id, product.Name, product.Category, product.Price, product.Unit,
                 db.Inventory.Where(stock => stock.ProductId == product.Id).Select(stock => (int?)stock.Available).FirstOrDefault() ?? 0))
             .ToArrayAsync(ct);
         return Results.Ok(result);
@@ -31,7 +31,7 @@ public static class ListProducts
 }
 
 /// <summary>A product returned by the catalog contract.</summary>
-public sealed record ProductResponse(Guid Id, string Name, string Category, decimal Price, int AvailableQuantity)
+public sealed record ProductResponse(Guid Id, string Name, string Category, decimal Price, string Unit, int AvailableQuantity)
 {
     public bool Available => AvailableQuantity > 0;
 }

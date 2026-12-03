@@ -1,4 +1,4 @@
-import { Activity, BadgeIndianRupee, Boxes, ChartNoAxesCombined, ClipboardList, Command, Headset, LayoutDashboard, Megaphone, ShieldCheck, Store, Truck, Users, X } from 'lucide-react';
+import { Activity, BadgeIndianRupee, Boxes, ClipboardList, Command, Headset, LayoutDashboard, Megaphone, ShieldCheck, Store, Truck, Users, X, CalendarClock } from 'lucide-react';
 
 export const sections = [
   { id: 'dashboard', label: 'Overview', group: 'WORKSPACE', icon: LayoutDashboard },
@@ -6,6 +6,7 @@ export const sections = [
   { id: 'stores', label: 'Store management', group: 'OPERATIONS', icon: Store },
   { id: 'people', label: 'Users & KYC', group: 'OPERATIONS', icon: Users },
   { id: 'catalog', label: 'Catalog & inventory', group: 'OPERATIONS', icon: Boxes },
+  { id: 'gigs', label: 'Delivery gigs', group: 'OPERATIONS', icon: CalendarClock },
   { id: 'support', label: 'Customer support', group: 'OPERATIONS', icon: Headset },
   { id: 'finance', label: 'Finance & settlements', group: 'BUSINESS', icon: BadgeIndianRupee },
   { id: 'marketing', label: 'Marketing', group: 'BUSINESS', icon: Megaphone },

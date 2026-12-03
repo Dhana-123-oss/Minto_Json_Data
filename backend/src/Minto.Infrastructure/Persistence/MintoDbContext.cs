@@ -6,6 +6,7 @@ namespace Minto.Infrastructure.Persistence;
 public sealed class MintoDbContext(DbContextOptions<MintoDbContext> options) : DbContext(options), IMintoDbContext
 {
     public DbSet<Product> Products => Set<Product>();
+    public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
     public DbSet<InventoryItem> Inventory => Set<InventoryItem>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderLine> OrderLines => Set<OrderLine>();
@@ -46,6 +47,7 @@ public sealed class MintoDbContext(DbContextOptions<MintoDbContext> options) : D
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<Product>().HasKey(x => x.Id); b.Entity<Product>().Property(x => x.Price).HasPrecision(12, 2);
+        b.Entity<ProductCategory>().HasKey(x => x.Id); b.Entity<ProductCategory>().HasOne<ProductCategory>().WithMany().HasForeignKey(x => x.ParentCategoryId).OnDelete(DeleteBehavior.Restrict); b.Entity<ProductCategory>().HasIndex(x => new { x.ParentCategoryId, x.Name }).IsUnique();
         b.Entity<InventoryItem>().HasKey(x => x.ProductId); b.Entity<InventoryItem>().Property(x => x.Version).IsConcurrencyToken();
         b.Entity<Order>().HasKey(x => x.Id); b.Entity<Order>().Property(x => x.Version).IsConcurrencyToken(); b.Entity<Order>().HasIndex(x => new { x.CustomerId, x.IdempotencyKey }).IsUnique(); b.Entity<Order>().Property(x => x.Total).HasPrecision(12, 2); b.Entity<Order>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.OrderId);
         b.Entity<OrderLine>().HasKey(x => x.Id); b.Entity<OrderLine>().Property(x => x.UnitPrice).HasPrecision(12, 2);

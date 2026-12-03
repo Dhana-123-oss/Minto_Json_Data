@@ -65,13 +65,13 @@ export default function App() {
         if (!response.ok) throw new Error('Could not load the live product catalogue. Check that the Minto API is running.');
         return response.json();
       })
-      .then((items: { id: string; name: string; category: string; price: number; availableQuantity: number }[]) => {
+      .then((items: { id: string; name: string; category: string; price: number; unit?: string; availableQuantity: number }[]) => {
         if (!active) return;
         const catalog = items.map(item => {
           const visual = productVisuals.find(candidate => item.name.toLowerCase().includes(candidate.name.toLowerCase()) || candidate.name.toLowerCase().includes(item.name.toLowerCase()));
           return {
             id: item.id, name: item.name, category: item.category, price: item.price,
-            unit: visual?.unit ?? '1 pack', image: visual?.image ?? (item.category.toLowerCase().includes('electronic') ? 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=700&q=85' : 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=700&q=85'),
+            unit: item.unit && item.unit !== '1 pack' ? item.unit : visual?.unit ?? '1 pack', image: visual?.image ?? (item.category.toLowerCase().includes('electronic') ? 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=700&q=85' : 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=700&q=85'),
             badge: item.availableQuantity > 0 ? (visual?.badge ?? 'Fresh today') : 'Out of stock',
             availableQuantity: item.availableQuantity,
           };

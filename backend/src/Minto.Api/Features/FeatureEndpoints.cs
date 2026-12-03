@@ -64,6 +64,7 @@ public static class FeatureEndpoints
         g.MapGet("/stores", Stores); g.MapPost("/stores", CreateStore); g.MapPut("/stores/{id:guid}", UpdateStore);
         g.MapGet("/serviceability", Serviceability);
         g.MapGet("/serviceability/address", ServiceabilityForAddress).AllowAnonymous();
+        g.MapGet("/catalog/categories", ListProductCategories); g.MapPost("/catalog/categories", CreateProductCategory);
         g.MapGet("/catalog/products", ManagedProducts); g.MapPost("/catalog/products", CreateManagedProduct); g.MapPut("/catalog/products/{id:guid}", UpdateManagedProduct); g.MapDelete("/catalog/products/{id:guid}", DeleteManagedProduct); g.MapPut("/catalog/products/{id:guid}/stock", UpdateManagedStock);
         g.MapGet("/suppliers", ListSuppliers); g.MapPost("/suppliers", CreateSupplier); g.MapGet("/purchase-orders", ListPurchaseOrders); g.MapPost("/purchase-orders", CreatePurchaseOrder); g.MapGet("/stock-transfers", ListTransfers); g.MapPost("/stock-transfers", CreateTransfer);
         g.MapGet("/audit", Audit); g.MapGet("/login-history", LoginHistory);
@@ -480,9 +481,34 @@ public static class FeatureEndpoints
         return earthRadius * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
     }
     private static bool CanManage(ClaimsPrincipal user) => IsAdmin(user) || user.IsInRole("Manager");
-    private static async Task<IResult> ManagedProducts(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => CanManage(user) ? Results.Ok(await db.Products.Join(db.Inventory, p => p.Id, i => i.ProductId, (p, i) => new { p.Id, p.Name, p.Category, p.Price, p.IsActive, i.Available, i.Reserved }).OrderBy(x => x.Category).ToListAsync(ct)) : Results.Forbid();
-    private static async Task<IResult> CreateManagedProduct(ManagedProductBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!CanManage(user)) return Results.Forbid(); var p = new Product { Name = body.Name, Category = body.Category, Price = body.Price, IsActive = body.IsActive }; db.Products.Add(p); db.Inventory.Add(new InventoryItem { ProductId = p.Id, Available = body.Stock }); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/catalog/products/{p.Id}", p); }
-    private static async Task<IResult> UpdateManagedProduct(Guid id, ManagedProductBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!CanManage(user)) return Results.Forbid(); var p = await db.Products.FindAsync([id], ct); if (p is null) return Results.NotFound(); p.Name = body.Name; p.Category = body.Category; p.Price = body.Price; p.IsActive = body.IsActive; var i = await db.Inventory.FindAsync([id], ct); if (i is not null) i.Available = body.Stock; await db.SaveChangesAsync(ct); return Results.Ok(p); }
+    private static bool TryCalculateSellingPrice(ManagedProductBody body, out decimal price, out string unit, out string error)
+    {
+        var units = new Dictionary<string, (string Dimension, decimal Factor)>(StringComparer.OrdinalIgnoreCase) { ["g"] = ("weight", 1), ["kg"] = ("weight", 1000), ["ml"] = ("volume", 1), ["l"] = ("volume", 1000), ["each"] = ("count", 1) };
+        price = 0; unit = ""; error = "Price and selling units must use compatible units (g/kg, ml/l, or each).";
+        if (!units.TryGetValue(body.PriceUnit, out var priceUnit) || !units.TryGetValue(body.SellingUnit, out var sellingUnit) || priceUnit.Dimension != sellingUnit.Dimension) return false;
+        price = decimal.Round(body.Price * body.SellingQuantity * sellingUnit.Factor / (body.PriceQuantity * priceUnit.Factor), 2, MidpointRounding.AwayFromZero);
+        unit = $"{body.SellingQuantity.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} {body.SellingUnit}";
+        error = ""; return true;
+    }
+    private static async Task<IResult> ManagedProducts(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => CanManage(user) ? Results.Ok(await db.Products.Join(db.Inventory, p => p.Id, i => i.ProductId, (p, i) => new { p.Id, p.Name, p.Category, p.Price, p.Unit, p.IsActive, i.Available, i.Reserved }).OrderBy(x => x.Category).ToListAsync(ct)) : Results.Forbid();
+    private static async Task<IResult> ListProductCategories(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => CanManage(user) ? Results.Ok(await db.ProductCategories.Where(x => x.IsActive).OrderBy(x => x.SortOrder).ThenBy(x => x.Name).ToListAsync(ct)) : Results.Forbid();
+    private static async Task<IResult> CreateProductCategory(ProductCategoryBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!CanManage(user)) return Results.Forbid();
+        var name = body.Name?.Trim(); if (string.IsNullOrWhiteSpace(name)) return Results.BadRequest(new { error = "Category name is required." });
+        if (body.ParentCategoryId is Guid parentId)
+        {
+            if (!await db.ProductCategories.AnyAsync(x => x.Id == parentId && x.IsActive, ct)) return Results.BadRequest(new { error = "Choose an existing parent category." });
+            var depth = 1; var currentId = parentId;
+            while (true) { var parent = await db.ProductCategories.Where(x => x.Id == currentId).Select(x => x.ParentCategoryId).SingleOrDefaultAsync(ct); if (parent is null) break; depth++; currentId = parent.Value; }
+            if (depth >= 5) return Results.BadRequest(new { error = "Categories can be nested up to five levels." });
+        }
+        if (await db.ProductCategories.AnyAsync(x => x.ParentCategoryId == body.ParentCategoryId && x.Name.ToLower() == name.ToLower(), ct)) return Results.Conflict(new { error = "A category with this name already exists under that parent." });
+        var category = new ProductCategory { Name = name, ParentCategoryId = body.ParentCategoryId, SortOrder = body.SortOrder };
+        db.ProductCategories.Add(category); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/catalog/categories/{category.Id}", category);
+    }
+    private static async Task<IResult> CreateManagedProduct(ManagedProductBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!CanManage(user)) return Results.Forbid(); if (string.IsNullOrWhiteSpace(body.Name) || string.IsNullOrWhiteSpace(body.Category) || body.Price < 0 || body.PriceQuantity <= 0 || body.SellingQuantity <= 0 || body.Stock < 0) return Results.BadRequest(new { error = "Enter a name, category, valid base price and selling quantity, and non-negative stock." }); if (!await db.ProductCategories.AnyAsync(x => x.Name == body.Category && x.IsActive, ct)) return Results.BadRequest(new { error = "Choose an active category." }); if (!TryCalculateSellingPrice(body, out var sellingPrice, out var unit, out var error)) return Results.BadRequest(new { error }); var p = new Product { Name = body.Name.Trim(), Category = body.Category.Trim(), Price = sellingPrice, Unit = unit, IsActive = body.IsActive }; db.Products.Add(p); db.Inventory.Add(new InventoryItem { ProductId = p.Id, Available = body.Stock }); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/catalog/products/{p.Id}", p); }
+    private static async Task<IResult> UpdateManagedProduct(Guid id, ManagedProductBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!CanManage(user)) return Results.Forbid(); var p = await db.Products.FindAsync([id], ct); if (p is null) return Results.NotFound(); if (string.IsNullOrWhiteSpace(body.Name) || string.IsNullOrWhiteSpace(body.Category) || body.Price < 0 || body.PriceQuantity <= 0 || body.SellingQuantity <= 0 || body.Stock < 0) return Results.BadRequest(new { error = "Enter a name, category, valid base price and selling quantity, and non-negative stock." }); if (!await db.ProductCategories.AnyAsync(x => x.Name == body.Category && x.IsActive, ct)) return Results.BadRequest(new { error = "Choose an active category." }); if (!TryCalculateSellingPrice(body, out var price, out var unit, out var error)) return Results.BadRequest(new { error }); p.Name = body.Name.Trim(); p.Category = body.Category.Trim(); p.Price = price; p.Unit = unit; p.IsActive = body.IsActive; var i = await db.Inventory.FindAsync([id], ct); if (i is not null) i.Available = body.Stock; await db.SaveChangesAsync(ct); return Results.Ok(p); }
     private static async Task<IResult> DeleteManagedProduct(Guid id, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!CanManage(user)) return Results.Forbid(); var p = await db.Products.FindAsync([id], ct); if (p is null) return Results.NotFound(); p.IsActive = false; await db.SaveChangesAsync(ct); return Results.NoContent(); }
     private static async Task<IResult> UpdateManagedStock(Guid id, StockBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!CanManage(user)) return Results.Forbid(); var i = await db.Inventory.FindAsync([id], ct); if (i is null) return Results.NotFound(); if (body.Available < 0) return Results.BadRequest(); i.Available = body.Available; i.Version++; await db.SaveChangesAsync(ct); return Results.Ok(i); }
     private static async Task<IResult> CreateStore(StoreBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!IsAdmin(user)) return Results.Forbid(); var x = new StoreBranch { Name = body.Name, Address = body.Address, Latitude = body.Latitude, Longitude = body.Longitude, OpensAt = body.OpensAt, ClosesAt = body.ClosesAt, IsOpen = body.IsOpen ?? true, DeliveryRadiusKm = body.DeliveryRadiusKm }; db.Stores.Add(x); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/stores/{x.Id}", x); }
@@ -546,7 +572,8 @@ public sealed record SupplierBody(string Name, string Contact);
 public sealed record PurchaseOrderBody(Guid SupplierId, string StoreId, List<PurchaseOrderLineBody> Lines);
 public sealed record PurchaseOrderLineBody(Guid ProductId, int Quantity);
 public sealed record TransferBody(string FromStoreId, string ToStoreId, Guid ProductId, int Quantity);
-public sealed record ManagedProductBody(string Name, string Category, decimal Price, int Stock, bool IsActive);
+public sealed record ManagedProductBody(string Name, string Category, decimal Price, int Stock, bool IsActive, decimal PriceQuantity = 1, string PriceUnit = "each", decimal SellingQuantity = 1, string SellingUnit = "each");
+public sealed record ProductCategoryBody(string Name, Guid? ParentCategoryId = null, int SortOrder = 0);
 public sealed record StockBody(int Available);
 public sealed record AssignmentBody(string? PickerId, string? RiderId, string? StoreId, bool? IsPriority, DateTimeOffset? DeliveryDeadline);
 public sealed record BroadcastBody(string Title, string Message);

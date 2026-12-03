@@ -6,6 +6,7 @@ public static class Seed
 {
     public static async Task SeedAsync(MintoDbContext db)
     {
+        await EnsureProductCategories(db);
         if (await db.Products.AnyAsync())
         {
             var seededRider = await db.Riders.FindAsync(["rider-1"]);
@@ -30,10 +31,18 @@ public static class Seed
             (Guid.Parse("f0000000-0000-4000-8000-000000000007"), "Bread", "Bakery", 30m, 20)
         };
         foreach (var x in items) { var p = new Product { Id = x.Item1, Name = x.Item2, Category = x.Item3, Price = x.Item4, IsActive = true }; db.Products.Add(p); await db.SaveChangesAsync(); db.Inventory.Add(new InventoryItem { ProductId = p.Id, Available = x.Item5, Reserved = 0 }); }
+        await EnsureProductCategories(db);
         db.Stores.Add(new StoreBranch { Id = Guid.Parse("f0000000-0000-4000-8000-000000000008"), Name = "Minto Fresh Hub", Address = "Aruppukkottai Main Road", Latitude = 9.512m, Longitude = 78.096m, OpensAt = new TimeOnly(7, 0), ClosesAt = new TimeOnly(22, 0), DeliveryRadiusKm = 5 });
         db.Riders.Add(new RiderProfile { Id = "rider-1", Name = "Minto Rider", Phone = "9876543210", Vehicle = "Bike", KycStatus = ReviewStatus.Approved, KycReviewedAt = DateTimeOffset.UtcNow, KycReviewedBy = "development-seed" });
         await db.SaveChangesAsync();
         await SeedRiderScheduling(db);
+    }
+    private static async Task EnsureProductCategories(MintoDbContext db)
+    {
+        var names = await db.Products.Select(x => x.Category).Distinct().ToListAsync();
+        foreach (var name in names.Where(name => !string.IsNullOrWhiteSpace(name)))
+            if (!await db.ProductCategories.AnyAsync(x => x.Name == name && x.ParentCategoryId == null)) db.ProductCategories.Add(new ProductCategory { Name = name });
+        if (names.Count > 0) await db.SaveChangesAsync();
     }
     private static async Task SeedRiderScheduling(MintoDbContext db)
     {
