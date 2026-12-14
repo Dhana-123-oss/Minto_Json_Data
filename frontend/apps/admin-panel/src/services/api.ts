@@ -1,9 +1,10 @@
 import { API_BASE } from '../config/env';
 
 export async function api<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+  const isForm = typeof FormData !== 'undefined' && init.body instanceof FormData;
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
+    headers: { ...(!isForm ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
   });
   if (!response.ok) {
     const body = await response.text();

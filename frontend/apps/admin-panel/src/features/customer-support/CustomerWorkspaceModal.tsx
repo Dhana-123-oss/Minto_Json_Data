@@ -1,0 +1,15 @@
+import { X } from 'lucide-react';
+import type { Row } from '../../types';
+import { dateText, money, valueText } from '../../app/adminConfig';
+
+export function CustomerWorkspaceModal({workspace,onClose}:{workspace:Row;onClose:()=>void}) {
+  const profile=(workspace.profile||{}) as Row; const orders=Array.isArray(workspace.orders)?workspace.orders as Row[]:[]; const addresses=Array.isArray(workspace.addresses)?workspace.addresses as Row[]:[]; const wallet=(workspace.wallet||{}) as Row; const referrals=Array.isArray(workspace.referrals)?workspace.referrals as Row[]:[]; const entries=Array.isArray(wallet.entries)?wallet.entries as Row[]:[];
+  return <div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}><section className="modal customer-workspace" role="dialog" aria-modal="true"><div className="modal-head"><div><span className="eyebrow">CUSTOMER 360</span><h2>{valueText(profile.fullName)}</h2><p>{valueText(profile.phone)} · {valueText(profile.email)}</p></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
+    <div className="metric-grid"><article className="metric-card"><div className="metric-top">Account status</div><strong>{profile.active===false?'Suspended':'Active'}</strong></article><article className="metric-card"><div className="metric-top">Wallet balance</div><strong>{money(wallet.balance)}</strong></article><article className="metric-card"><div className="metric-top">Orders</div><strong>{orders.length}</strong></article><article className="metric-card"><div className="metric-top">Referral records</div><strong>{referrals.length}</strong></article></div>
+    <section><h3>Recent orders</h3><div className="table-wrap"><table><thead><tr><th>Order</th><th>Status</th><th>Total</th><th>Payment</th><th>Created</th></tr></thead><tbody>{orders.slice(0,12).map(order=><tr key={String(order.id)}><td>{String(order.id).slice(-8)}</td><td>{valueText(order.status)}</td><td>{money(order.total)}</td><td>{valueText(order.paymentMethod)}</td><td>{dateText(order.createdAt)}</td></tr>)}{!orders.length&&<tr><td colSpan={5} className="empty-cell">No orders</td></tr>}</tbody></table></div></section>
+    <section><h3>Saved addresses</h3><pre>{addresses.length?addresses.map(item=>`${valueText(item.label)} · ${valueText(item.address)}${item.isDefault?' · Default':''}`).join('\n'):'No saved addresses'}</pre></section>
+    <section><h3>Wallet ledger</h3><pre>{entries.length?entries.slice(0,15).map(item=>`${dateText(item.createdAt)} · ${valueText(item.type)} · ${money(item.amount)} · ${valueText(item.description)}`).join('\n'):'No ledger entries'}</pre></section>
+    <section><h3>Referrals</h3><pre>{referrals.length?referrals.map(item=>`${valueText(item.code)} · ${valueText(item.status)} · reward ${money(item.rewardAmount)}`).join('\n'):'No referral activity'}</pre></section>
+    <div className="modal-actions"><button type="button" className="primary-button compact" onClick={onClose}>Close workspace</button></div>
+  </section></div>;
+}

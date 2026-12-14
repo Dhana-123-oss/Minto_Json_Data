@@ -8,6 +8,8 @@ type Page = 'home' | 'shop' | 'cart' | 'checkout' | 'account' | 'orders';
 type CustomerSession = { accessToken: string; userId: string; name: string; email: string; role: string };
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5080/api/v1';
 type DeliverySelection = { address: SavedAddress; check: DeliveryCheck };
+type OrderReplacement = { id: string; orderLineId: string; replacementProductId: string; replacementProductName: string; reason: string; status: string };
+type PublicBanner = { id: string; title: string; imageUrl: string; altText?: string | null; targetUrl?: string | null; placement: string };
 
 export default function App() {
   const { cart, count, subtotal, add, update, reconcile, clear } = useCustomerCart();
@@ -19,7 +21,10 @@ export default function App() {
   const [deliveryVerifying, setDeliveryVerifying] = useState(false);
   const [addressPickerOpen, setAddressPickerOpen] = useState(false);
   const [message, setMessage] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'Stripe'>('COD');
   const [orderId, setOrderId] = useState('');
+  const [orderReplacements, setOrderReplacements] = useState<OrderReplacement[]>([]);
+  const [reviewingReplacement, setReviewingReplacement] = useState('');
   const [deliveryOtp, setDeliveryOtp] = useState('');
   const [requiresOpenBoxDelivery, setRequiresOpenBoxDelivery] = useState(false);
   const [cartNotice, setCartNotice] = useState('');
@@ -27,7 +32,20 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('minto_session') || 'null'); }
     catch { return null; }
   });
+  useEffect(() => {
+    const url = new URL(window.location.href); const sessionId = url.searchParams.get('stripe_session_id'); const completedOrderId = url.searchParams.get('order_id'); const cancelled = url.searchParams.get('stripe_cancelled');
+    if (cancelled) { window.history.replaceState({}, document.title, window.location.pathname); setPage('checkout'); setMessage('Stripe checkout was canceled. Your basket is still saved; you can try again or choose cash on delivery.'); return; }
+    if (!sessionId || !completedOrderId || !session?.accessToken) return;
+    void (async () => {
+      try {
+        const response = await fetch(`${API_BASE}/features/payments/stripe-complete`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` }, body: JSON.stringify({ orderId: completedOrderId, checkoutSessionId: sessionId }) });
+        const result = await response.json().catch(() => ({})); if (!response.ok) throw new Error(result.error || result.detail || result.title || 'Stripe has not confirmed this payment yet.');
+        window.history.replaceState({}, document.title, window.location.pathname); localStorage.removeItem('minto_pending_stripe_order'); clear(); setOrderId(completedOrderId); setMessage('Payment confirmed securely by Stripe.'); setPage('orders');
+      } catch (cause) { setPage('checkout'); setMessage(cause instanceof Error ? cause.message : 'Could not verify the Stripe payment yet.'); }
+    })();
+  }, [session?.accessToken, clear]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [banners, setBanners] = useState<PublicBanner[]>([]);
   const [catalogError, setCatalogError] = useState('');
   const verifyDeliveryAddress = useCallback(async (address: string): Promise<DeliveryCheck> => {
     const response = await fetch(`${API_BASE}/features/serviceability/address?address=${encodeURIComponent(address)}`);
@@ -36,6 +54,34 @@ export default function App() {
     if (!result.serviceable || !result.store) throw new Error('This address is not serviceable by an open Minto store. Choose another address.');
     return result as DeliveryCheck;
   }, []);
+
+  useEffect(() => {
+    if (page !== 'orders' || !orderId || !session?.accessToken) return;
+    let active = true;
+    const loadReplacements = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/features/orders/${orderId}/details`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (active) setOrderReplacements(data.replacements ?? []);
+      } catch { /* Keep order tracking usable if replacement status is temporarily unavailable. */ }
+    };
+    void loadReplacements();
+    const timer = window.setInterval(loadReplacements, 12000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [page, orderId, session?.accessToken]);
+
+  async function reviewReplacement(id: string, approved: boolean) {
+    if (!session?.accessToken) return;
+    setReviewingReplacement(id);
+    try {
+      const response = await fetch(`${API_BASE}/features/replacements/${id}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` }, body: JSON.stringify({ approved }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || result.detail || 'Could not save your replacement decision.');
+      setOrderReplacements(current => current.map(item => item.id === id ? { ...item, status: approved ? 'Approved' : 'Rejected' } : item));
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : 'Could not save your replacement decision.'); }
+    finally { setReviewingReplacement(''); }
+  }
 
   useEffect(() => {
     if (!deliverySelection) return;
@@ -59,19 +105,25 @@ export default function App() {
   }, [verifyDeliveryAddress]);
 
   useEffect(() => {
+    let active=true;
+    fetch(API_BASE+'/admin/central/public/banners').then(response=>response.ok?response.json():[]).then((items:PublicBanner[])=>{if(active)setBanners(items);}).catch(()=>{if(active)setBanners([]);});
+    return ()=>{active=false;};
+  }, []);
+
+  useEffect(() => {
     let active = true;
-    fetch(`${API_BASE}/commerce/products`)
+    fetch(`${API_BASE}/commerce/products${deliverySelection?.check.store?.id ? '?storeId=' + encodeURIComponent(deliverySelection.check.store.id) : ''}`)
       .then(async response => {
         if (!response.ok) throw new Error('Could not load the live product catalogue. Check that the Minto API is running.');
         return response.json();
       })
-      .then((items: { id: string; name: string; category: string; price: number; unit?: string; availableQuantity: number }[]) => {
+      .then((items: { id: string; name: string; category: string; price: number; unit?: string; availableQuantity: number; imageUrls?: string[] }[]) => {
         if (!active) return;
         const catalog = items.map(item => {
           const visual = productVisuals.find(candidate => item.name.toLowerCase().includes(candidate.name.toLowerCase()) || candidate.name.toLowerCase().includes(item.name.toLowerCase()));
           return {
             id: item.id, name: item.name, category: item.category, price: item.price,
-            unit: item.unit && item.unit !== '1 pack' ? item.unit : visual?.unit ?? '1 pack', image: visual?.image ?? (item.category.toLowerCase().includes('electronic') ? 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=700&q=85' : 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=700&q=85'),
+            unit: item.unit && item.unit !== '1 pack' ? item.unit : visual?.unit ?? '1 pack', image: item.imageUrls?.[0] ?? visual?.image ?? (item.category.toLowerCase().includes('electronic') ? 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=700&q=85' : 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=700&q=85'),
             badge: item.availableQuantity > 0 ? (visual?.badge ?? 'Fresh today') : 'Out of stock',
             availableQuantity: item.availableQuantity,
           };
@@ -82,7 +134,7 @@ export default function App() {
       })
       .catch(cause => { if (active) setCatalogError(cause instanceof Error ? cause.message : 'Could not load products.'); });
     return () => { active = false; };
-  }, [reconcile]);
+  }, [reconcile, deliverySelection?.check.store?.id]);
   const categories = ['All', ...new Set(products.map((product) => product.category))];
   const visibleProducts = useMemo(() => products.filter((product) =>
     (category === 'All' || product.category === category) &&
@@ -115,29 +167,37 @@ export default function App() {
       return;
     }
     try {
-      const response = await fetch(`${API_BASE}/commerce/orders`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` },
-        body: JSON.stringify({ address: currentDelivery.address.address, storeId: currentDelivery.check.store!.id, latitude: currentDelivery.check.latitude, longitude: currentDelivery.check.longitude, paymentMethod: 'COD', lines: orderCart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
-      });
-      if (response.status === 401) {
-        localStorage.removeItem('minto_session');
-        setSession(null);
-        setReturnPage('checkout');
-        setMessage('Your sign-in expired. Sign in again to place your order; your basket is saved.');
-        setPage('account');
-        return;
+      const pendingOrderId = paymentMethod === 'Stripe' ? localStorage.getItem('minto_pending_stripe_order') : null;
+      let order: { id: string; deliveryOtp?: string; requiresOpenBoxDelivery?: boolean };
+      if (pendingOrderId) order = { id: pendingOrderId };
+      else {
+        const response = await fetch(`${API_BASE}/commerce/orders`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` },
+          body: JSON.stringify({ address: currentDelivery.address.address, storeId: currentDelivery.check.store!.id, latitude: currentDelivery.check.latitude, longitude: currentDelivery.check.longitude, paymentMethod, lines: orderCart.map((line) => ({ productId: line.product.id, quantity: line.quantity })) }),
+        });
+        if (response.status === 401) { localStorage.removeItem('minto_session'); setSession(null); setReturnPage('checkout'); setMessage('Your sign-in expired. Sign in again to place your order; your basket is saved.'); setPage('account'); return; }
+        if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || result.detail || result.title || `Order request failed (${response.status}). Please refresh and try again.`); }
+        order = await response.json();
+        if (paymentMethod === 'Stripe') localStorage.setItem('minto_pending_stripe_order', order.id);
       }
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        throw new Error(result.error || result.detail || result.title || `Order request failed (${response.status}). Please refresh and try again.`);
+      if (paymentMethod === 'Stripe') {
+        const response = await fetch(`${API_BASE}/features/payments/stripe-checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` }, body: JSON.stringify({ orderId: order.id }) });
+        const result = await response.json().catch(() => ({})); if (!response.ok) throw new Error(result.error || result.detail || result.title || 'Could not start secure Stripe checkout.');
+        window.location.assign(result.url); return;
       }
-      const order = await response.json(); clear(); setOrderId(order.id); setDeliveryOtp(order.deliveryOtp || ''); setRequiresOpenBoxDelivery(!!order.requiresOpenBoxDelivery); setMessage(''); setPage('orders');
+      clear(); setOrderId(order.id); setDeliveryOtp(order.deliveryOtp || ''); setRequiresOpenBoxDelivery(!!order.requiresOpenBoxDelivery); setMessage(''); setPage('orders');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Please try again.'); }
     finally { setDeliveryVerifying(false); }
   }
 
   function selectDeliveryAddress(address: SavedAddress, check: DeliveryCheck) {
     const selection = { address, check }; setDeliverySelection(selection); localStorage.setItem('minto_delivery_selection', JSON.stringify(selection)); setMessage(''); setDeliveryVerifying(false);
+  }
+
+  function openBanner(banner:PublicBanner) {
+    if(banner.targetUrl?.startsWith('https://')) { window.location.assign(banner.targetUrl); return; }
+    const requested=banner.targetUrl?.split(/[?#]/,1)[0].split('/').filter(Boolean)[0] as Page|undefined;
+    setPage(requested&&['home','shop','cart','checkout','account','orders'].includes(requested)?requested:'shop');
   }
 
   function addProduct(product: Product) {
@@ -163,16 +223,17 @@ export default function App() {
     <main className="main-content">
       {catalogError && <p className="form-message" role="alert">{catalogError}</p>}
       {cartNotice && <div className="cart-notice" role="status"><span>✓ {cartNotice}</span><button onClick={() => setPage('cart')}>View basket · {count}</button></div>}
-      {page === 'home' && <><section className="hero"><div><small className="kicker">YOUR NEIGHBOURHOOD MARKET</small><h1>Everyday fresh.<br/><em>Everyday easy.</em></h1><p>Farm-picked produce and daily essentials, at your door in minutes.</p><button className="primary-button" onClick={() => setPage('shop')}>Shop fresh picks&nbsp; →</button><div className="proof">★ 4.8 rated locally　 ✓ Freshness guaranteed</div></div><div className="hero-art"><div className="hero-circle"/><i>🥑</i><i>🍅</i><i>🥕</i><i>🍋</i><i>🥬</i><b>FRESH<br/>DAILY</b></div><aside>⚡ <span><strong>Fast, local delivery</strong><small>From a store near you</small></span></aside></section><section className="benefits"><span>🚲　Quick delivery</span><span>🌱　Fresh every day</span><span>♡　Local favourites</span><span>₹　Fair prices</span></section><SectionTitle eyebrow="A LITTLE BIT OF EVERYTHING" title="Shop by category" action="Browse all →" onClick={() => setPage('shop')}/><div className="category-cards">{[['🥬','Fresh produce'],['🥛','Dairy & eggs'],['🍞','Bakery'],['🍌','Fruits']].map(([icon, name])=><button key={name} onClick={() => {setCategory(name === 'Dairy & eggs' ? 'Dairy' : name);setPage('shop');}}><i>{icon}</i><b>{name}</b><small>Explore favourites ↗</small></button>)}</div><SectionTitle eyebrow="GOOD THINGS, PICKED FOR YOU" title="Today’s fresh picks" action="See everything →" onClick={() => setPage('shop')}/><ProductGrid items={products.slice(0,4)} render={(product)=><ProductCard key={product.id} product={product}/>} /></>}
-      {page === 'shop' && <><SectionTitle eyebrow="THE GOOD STUFF" title="Shop groceries"/><p className="subheading">Fresh finds and everyday essentials, all in one place.</p><div className="filters">{categories.map((item)=><button className={category===item?'selected':''} key={item} onClick={()=>setCategory(item)}>{item}</button>)}</div><p className="muted">{visibleProducts.length} fresh picks</p><ProductGrid items={visibleProducts} render={(product)=><ProductCard key={product.id} product={product}/>} /></>}
+      {page === 'home' && <><BannerGallery banners={banners.filter(banner=>banner.placement==='home'||banner.placement==='campaign')} onSelect={openBanner}/><section className="hero"><div><small className="kicker">YOUR NEIGHBOURHOOD MARKET</small><h1>Everyday fresh.<br/><em>Everyday easy.</em></h1><p>Farm-picked produce and daily essentials, at your door in minutes.</p><button className="primary-button" onClick={() => setPage('shop')}>Shop fresh picks&nbsp; →</button><div className="proof">★ 4.8 rated locally　 ✓ Freshness guaranteed</div></div><div className="hero-art"><div className="hero-circle"/><i>🥑</i><i>🍅</i><i>🥕</i><i>🍋</i><i>🥬</i><b>FRESH<br/>DAILY</b></div><aside>⚡ <span><strong>Fast, local delivery</strong><small>From a store near you</small></span></aside></section><section className="benefits"><span>🚲　Quick delivery</span><span>🌱　Fresh every day</span><span>♡　Local favourites</span><span>₹　Fair prices</span></section><SectionTitle eyebrow="A LITTLE BIT OF EVERYTHING" title="Shop by category" action="Browse all →" onClick={() => setPage('shop')}/><div className="category-cards">{[['🥬','Fresh produce'],['🥛','Dairy & eggs'],['🍞','Bakery'],['🍌','Fruits']].map(([icon, name])=><button key={name} onClick={() => {setCategory(name === 'Dairy & eggs' ? 'Dairy' : name);setPage('shop');}}><i>{icon}</i><b>{name}</b><small>Explore favourites ↗</small></button>)}</div><SectionTitle eyebrow="GOOD THINGS, PICKED FOR YOU" title="Today’s fresh picks" action="See everything →" onClick={() => setPage('shop')}/><ProductGrid items={products.slice(0,4)} render={(product)=><ProductCard key={product.id} product={product}/>} /></>}
+      {page === 'shop' && <><BannerGallery banners={banners.filter(banner=>banner.placement==='category')} onSelect={openBanner}/><SectionTitle eyebrow="THE GOOD STUFF" title="Shop groceries"/><p className="subheading">Fresh finds and everyday essentials, all in one place.</p><div className="filters">{categories.map((item)=><button className={category===item?'selected':''} key={item} onClick={()=>setCategory(item)}>{item}</button>)}</div><p className="muted">{visibleProducts.length} fresh picks</p><ProductGrid items={visibleProducts} render={(product)=><ProductCard key={product.id} product={product}/>} /></>}
       {page === 'cart' && <><SectionTitle eyebrow="YOUR BASKET" title="Your cart" action="← Keep shopping" onClick={()=>setPage('shop')}/>{cart.length ? <div className="cart-layout"><div className="cart-lines">{cart.map((line)=><article className="cart-line" key={line.product.id}><img src={line.product.image} alt=""/><span><b>{line.product.name}</b><small>{line.product.unit}</small></span><div className="quantity"><button onClick={()=>update(line.product.id,line.quantity-1)}>−</button><b>{line.quantity}</b><button onClick={()=>update(line.product.id,line.quantity+1)}>＋</button></div><strong>₹{line.product.price*line.quantity}</strong></article>)}</div><aside className="summary"><h3>Order summary</h3><p><span>Item total</span><b>₹{subtotal}</b></p><p><span>Delivery</span><b className="free">FREE</b></p><hr/><p><b>Total to pay</b><b>₹{subtotal}</b></p><button className="primary-button full" onClick={()=>setPage('checkout')}>Continue to checkout →</button><small>🔒 Secure checkout</small></aside></div> : <Empty title="Your basket is taking a breather" text="Add a few fresh favourites to get started." action="Browse groceries" onClick={()=>setPage('shop')}/>}</>}
-      {page === 'checkout' && <><SectionTitle eyebrow="ALMOST THERE" title="Checkout" action="← Back to cart" onClick={()=>setPage('cart')}/>{cart.length ? <form className="checkout" onSubmit={placeOrder}><section><h2>Where should we deliver?</h2>{deliverySelection ? <div className="checkout-address-card"><span className="saved-address-icon">{deliverySelection.address.label==='Home'?'⌂':deliverySelection.address.label==='Work'?'▦':'⌖'}</span><div><b>{deliverySelection.address.label}</b><p>{deliverySelection.address.address}</p><small>Delivery available from {deliverySelection.check.store?.name}</small></div><button type="button" onClick={()=>setAddressPickerOpen(true)}>Change</button></div> : <button type="button" className="choose-address-button" onClick={()=>setAddressPickerOpen(true)}>＋　Select a delivery address</button>}<label>Delivery speed<select><option>Express · 10–20 min</option><option>Schedule for later</option></select></label><h2>Payment</h2><label className="radio"><input type="radio" checked readOnly/> Cash on delivery</label>{message&&<p className="form-message" role="alert">{message}</p>}<button className="primary-button full" disabled={!deliverySelection?.check.store}>Place order · ₹{subtotal}</button></section><aside className="summary"><h3>Payment summary</h3><p><span>Items</span><b>₹{subtotal}</b></p><p><span>Delivery</span><b className="free">FREE</b></p>{deliverySelection?.check.store&&<p><span>Fulfilled by</span><b>{deliverySelection.check.store.name}</b></p>}<hr/><p><b>Total</b><b>₹{subtotal}</b></p></aside></form>:<Empty title="Your cart is empty" text="Add some fresh picks before checking out." action="Browse groceries" onClick={()=>setPage('shop')}/>}</>}
+      {page === 'checkout' && <><SectionTitle eyebrow="ALMOST THERE" title="Checkout" action="← Back to cart" onClick={()=>setPage('cart')}/>{cart.length ? <form className="checkout" onSubmit={placeOrder}><section><h2>Where should we deliver?</h2>{deliverySelection ? <div className="checkout-address-card"><span className="saved-address-icon">{deliverySelection.address.label==='Home'?'⌂':deliverySelection.address.label==='Work'?'▦':'⌖'}</span><div><b>{deliverySelection.address.label}</b><p>{deliverySelection.address.address}</p><small>Delivery available from {deliverySelection.check.store?.name}</small></div><button type="button" onClick={()=>setAddressPickerOpen(true)}>Change</button></div> : <button type="button" className="choose-address-button" onClick={()=>setAddressPickerOpen(true)}>＋　Select a delivery address</button>}<label>Delivery speed<select><option>Express · 10–20 min</option><option>Schedule for later</option></select></label><h2>Payment</h2><label className="radio"><input type="radio" name="paymentMethod" checked={paymentMethod==='COD'} onChange={()=>setPaymentMethod('COD')}/> Cash on delivery</label><label className="radio"><input type="radio" name="paymentMethod" checked={paymentMethod==='Stripe'} onChange={()=>setPaymentMethod('Stripe')}/> Pay online with Stripe</label>{message&&<p className="form-message" role="alert">{message}</p>}<button className="primary-button full" disabled={!deliverySelection?.check.store}>Place order · ₹{subtotal}</button></section><aside className="summary"><h3>Payment summary</h3><p><span>Items</span><b>₹{subtotal}</b></p><p><span>Delivery</span><b className="free">FREE</b></p>{deliverySelection?.check.store&&<p><span>Fulfilled by</span><b>{deliverySelection.check.store.name}</b></p>}<hr/><p><b>Total</b><b>₹{subtotal}</b></p></aside></form>:<Empty title="Your cart is empty" text="Add some fresh picks before checking out." action="Browse groceries" onClick={()=>setPage('shop')}/>}</>}
       {page === 'account' && <CustomerAccount session={session} initialMessage={message} onSignedIn={customer => { localStorage.setItem('minto_session', JSON.stringify(customer)); setSession(customer); setMessage(''); setPage(returnPage ?? 'account'); setReturnPage(null); }} onSignOut={() => { localStorage.removeItem('minto_session'); setSession(null); }} />}
-      {page === 'orders' && <section className="empty-state"><span>🧺</span><h2>We’re on it.</h2><p>Order #{orderId} has been received. We’ll keep you updated as it makes its way to you.</p>{requiresOpenBoxDelivery&&deliveryOtp&&<div className="open-box-code"><small>OPEN-BOX DELIVERY CODE</small><b>{deliveryOtp}</b><p>Share this code with the rider at your doorstep to complete the electronics delivery.</p></div>}<button className="primary-button" onClick={()=>setPage('home')}>Back to shopping →</button></section>}
+      {page === 'orders' && <section className="empty-state"><span>🧺</span><h2>We’re on it.</h2><p>Order #{orderId} has been received. We’ll keep you updated as it makes its way to you.</p>{requiresOpenBoxDelivery&&deliveryOtp&&<div className="open-box-code"><small>OPEN-BOX DELIVERY CODE</small><b>{deliveryOtp}</b><p>Share this code with the rider at your doorstep to complete the electronics delivery.</p></div>}{orderReplacements.filter(item => item.status === 'Proposed').map(item=><div className="open-box-code" key={item.id}><small>REPLACEMENT REQUEST</small><b>{item.replacementProductName}</b><p>{item.reason}</p><button className="primary-button" disabled={!!reviewingReplacement} onClick={()=>void reviewReplacement(item.id,true)}>{reviewingReplacement===item.id?'Saving…':'Approve replacement'}</button><button className="plain-button" disabled={!!reviewingReplacement} onClick={()=>void reviewReplacement(item.id,false)}>Decline</button></div>)}{message&&<p className="form-message" role="alert">{message}</p>}<button className="primary-button" onClick={()=>setPage('home')}>Back to shopping →</button></section>}
     </main><footer><b>minto</b><span>Fresh picks for your everyday.</span><span>© 2026 Minto</span></footer><nav className="mobile-nav"><button onClick={()=>setPage('home')}>⌂<small>Home</small></button><button onClick={()=>setPage('shop')}>⌕<small>Shop</small></button><button onClick={()=>setPage('cart')}>♧<small>Cart ({count})</small></button><button onClick={()=>setPage('account')}>♙<small>Account</small></button></nav><AddressPicker open={addressPickerOpen} apiBase={API_BASE} session={session} onClose={()=>setAddressPickerOpen(false)} onSelect={selectDeliveryAddress}/>
   </div>;
 }
 
+function BannerGallery({banners,onSelect}:{banners:PublicBanner[];onSelect:(banner:PublicBanner)=>void}) { return <>{banners.map(banner=><button key={banner.id} type="button" onClick={()=>onSelect(banner)} aria-label={banner.title} style={{display:'block',width:'100%',padding:0,marginBottom:18,border:0,borderRadius:14,overflow:'hidden',background:'#f3f5f1',cursor:'pointer'}}><img src={banner.imageUrl} alt={banner.altText||banner.title} style={{display:'block',width:'100%',maxHeight:300,objectFit:'cover'}}/></button>)}</>; }
 function SectionTitle({eyebrow,title,action,onClick}:{eyebrow:string;title:string;action?:string;onClick?:()=>void}){return <div className="section-title"><div><small className="kicker">{eyebrow}</small><h2>{title}</h2></div>{action&&<button onClick={onClick}>{action}</button>}</div>}
 function ProductGrid({items,render}:{items:Product[];render:(product:Product)=>ReactNode}){return <div className="product-grid">{items.map(render)}</div>}
 function Empty({title,text,action,onClick}:{title:string;text:string;action:string;onClick:()=>void}){return <section className="empty-state"><span>🧺</span><h2>{title}</h2><p>{text}</p><button className="primary-button" onClick={onClick}>{action} →</button></section>}

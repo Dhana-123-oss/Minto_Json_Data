@@ -33,12 +33,15 @@ public sealed record OrderResponse(Guid Id, string CustomerId, string Address, M
     public decimal HandlingCharge { get; init; }
     public decimal CouponDiscount { get; init; }
     public decimal WalletApplied { get; init; }
+    public decimal DistanceKm { get; init; }
+    public decimal RiderRatePerKm { get; init; }
+    public decimal RiderPay { get; init; }
     public DateTimeOffset? ScheduledFor { get; init; }
 
     public static OrderResponse From(Minto.Domain.Order order) => new(order.Id, order.CustomerId, order.Address, order.Status,
         order.PaymentMethod, order.PaymentCompleted, order.Total, order.CreatedAt, order.StoreId, order.PickerId, order.RiderId, order.PickupCode, order.DeliveryDeadline, order.IsPriority,
         order.Lines.Select(line => new OrderLineResponse(line.ProductId, line.ProductName, line.Quantity, line.UnitPrice)).ToArray())
-        { RequiresOpenBoxDelivery = order.RequiresOpenBoxDelivery, DeliveryCharge = order.DeliveryCharge, HandlingCharge = order.HandlingCharge, CouponDiscount = order.CouponDiscount, WalletApplied = order.WalletApplied, ScheduledFor = order.ScheduledFor };
+        { RequiresOpenBoxDelivery = order.RequiresOpenBoxDelivery, DeliveryCharge = order.DeliveryCharge, HandlingCharge = order.HandlingCharge, CouponDiscount = order.CouponDiscount, WalletApplied = order.WalletApplied, ScheduledFor = order.ScheduledFor, DistanceKm = order.DistanceKm, RiderRatePerKm = order.RiderRatePerKm, RiderPay = order.RiderPay };
 }
 
 /// <summary>An order line response.</summary>

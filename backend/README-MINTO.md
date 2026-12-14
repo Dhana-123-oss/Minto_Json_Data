@@ -9,4 +9,4 @@ dotnet build Minto.sln
 dotnet test Minto.sln
 ```
 
-Development uses EF Core InMemory. Production can use PostgreSQL, RabbitMQ outbox publishing, and Keycloak JWT validation.
+Development defaults to EF Core InMemory; set `Database__Provider=Postgres` with `ConnectionStrings__Minto` to use local PostgreSQL and persist data for tools such as DBeaver. Production uses PostgreSQL, RabbitMQ outbox publishing, and Keycloak JWT validation.

@@ -16,7 +16,8 @@ public static class DependencyInjection
     {
         services.AddDbContext<MintoDbContext>(options =>
         {
-            if (environment.IsDevelopment()) options.UseInMemoryDatabase("minto-dev");
+            var useInMemory = environment.IsDevelopment() && !string.Equals(configuration["Database:Provider"], "Postgres", StringComparison.OrdinalIgnoreCase);
+            if (useInMemory) options.UseInMemoryDatabase("minto-dev");
             else options.UseNpgsql(configuration.GetConnectionString("Minto")!, postgres => postgres.EnableRetryOnFailure());
         });
         services.AddScoped<IMintoDbContext>(provider => provider.GetRequiredService<MintoDbContext>());

@@ -1,0 +1,11 @@
+import { useManagerPanelContext } from '../ManagerPanelContext';
+import type { ModuleRow as Row } from '../useManagerModuleData';
+import { ManagerDataTable as Table } from '../components/ManagerDataTable';
+export function StaffPanel() {
+  const { storeId, data, actions } = useManagerPanelContext();
+  const { staff } = data;
+  const { busy,staffName,setStaffName,staffEmail,setStaffEmail,staffPassword,setStaffPassword,role,setRole,assignStaff,editStaff,setStaffActive } = actions;
+  return <>
+<><form className="form-row staff-account-form" onSubmit={assignStaff}><input required minLength={2} maxLength={100} placeholder="Employee full name" value={staffName} onChange={e=>setStaffName(e.target.value)}/><input required type="email" placeholder="Work email" value={staffEmail} onChange={e=>setStaffEmail(e.target.value)}/><input required type="password" minLength={12} autoComplete="new-password" placeholder="Initial password (12+ characters)" value={staffPassword} onChange={e=>setStaffPassword(e.target.value)}/><select value={role} onChange={e=>setRole(e.target.value)}><option>Picker</option><option>Store Staff</option><option>Supervisor</option></select><button className="primary-button" disabled={busy||!storeId}>Create employee account</button></form><Table rows={staff} columns={ [['name','Employee'],['email','Work email'],['role','Role'],['storeId','Store'],['accountActive','Account active']]}/><div className="availability-actions">{staff.map(member=><div className="simple-row" key={String(member.id)}><b>{String(member.name||member.staffId)} · {String(member.role)} · {String(member.email)}</b><button className="small-action" disabled={busy} onClick={()=>void editStaff(member)}>Edit / reset password</button>{member.accountActive?<button className="small-action danger-action" disabled={busy} onClick={()=>void setStaffActive(member,false)}>Deactivate login</button>:<button className="small-action" disabled={busy} onClick={()=>void setStaffActive(member,true)}>Reactivate login</button>}</div>)}</div></>
+  </>;
+}

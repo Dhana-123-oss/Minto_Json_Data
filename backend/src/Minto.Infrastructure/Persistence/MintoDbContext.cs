@@ -7,8 +7,22 @@ public sealed class MintoDbContext(DbContextOptions<MintoDbContext> options) : D
 {
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
+    public DbSet<ProductImage> ProductImages => Set<ProductImage>();
+    public DbSet<MarketingBanner> MarketingBanners => Set<MarketingBanner>();
+    public DbSet<AdminCampaign> AdminCampaigns => Set<AdminCampaign>();
+    public DbSet<City> Cities => Set<City>();
+    public DbSet<ServiceZone> ServiceZones => Set<ServiceZone>();
+    public DbSet<AdminPayout> AdminPayouts => Set<AdminPayout>();
+    public DbSet<StripeConnectedAccount> StripeConnectedAccounts => Set<StripeConnectedAccount>();
+    public DbSet<StripeWebhookEvent> StripeWebhookEvents => Set<StripeWebhookEvent>();
+    public DbSet<RolePermissionGrant> RolePermissionGrants => Set<RolePermissionGrant>();
     public DbSet<InventoryItem> Inventory => Set<InventoryItem>();
+    public DbSet<StoreInventoryItem> StoreInventory => Set<StoreInventoryItem>();
+    public DbSet<StoreProductAvailability> StoreProductAvailability => Set<StoreProductAvailability>();
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
+    public DbSet<ProductStoreLocation> ProductStoreLocations => Set<ProductStoreLocation>();
     public DbSet<Order> Orders => Set<Order>();
+    public DbSet<PickerIncentive> PickerIncentives => Set<PickerIncentive>();
     public DbSet<OrderLine> OrderLines => Set<OrderLine>();
     public DbSet<Cart> Carts => Set<Cart>();
     public DbSet<CartLine> CartLines => Set<CartLine>();
@@ -17,6 +31,7 @@ public sealed class MintoDbContext(DbContextOptions<MintoDbContext> options) : D
     public DbSet<RiderApplication> RiderApplications => Set<RiderApplication>();
     public DbSet<KycDocument> KycDocuments => Set<KycDocument>();
     public DbSet<ReplacementRequest> Replacements => Set<ReplacementRequest>();
+    public DbSet<PickerOutOfStockReport> PickerOutOfStockReports => Set<PickerOutOfStockReport>();
     public DbSet<DeliveryProof> DeliveryProofs => Set<DeliveryProof>();
     public DbSet<OrderLocation> OrderLocations => Set<OrderLocation>();
     public DbSet<Complaint> Complaints => Set<Complaint>();
@@ -36,6 +51,10 @@ public sealed class MintoDbContext(DbContextOptions<MintoDbContext> options) : D
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<StoreBranch> Stores => Set<StoreBranch>(); public DbSet<QualityCheck> QualityChecks => Set<QualityCheck>(); public DbSet<Handover> Handovers => Set<Handover>();
+    public DbSet<StoreProductPrice> StoreProductPrices => Set<StoreProductPrice>();
+    public DbSet<PackingReview> PackingReviews => Set<PackingReview>();
+    public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
+    public DbSet<IdentityAccount> IdentityAccounts => Set<IdentityAccount>();
     public DbSet<StoreAllocationCode> StoreAllocationCodes => Set<StoreAllocationCode>();
     public DbSet<RiderIssue> RiderIssues => Set<RiderIssue>(); public DbSet<RiderRating> RiderRatings => Set<RiderRating>(); public DbSet<VehicleReminder> VehicleReminders => Set<VehicleReminder>();
     public DbSet<CustomerAddress> CustomerAddresses => Set<CustomerAddress>(); public DbSet<ProductReview> ProductReviews => Set<ProductReview>(); public DbSet<CustomerSubscription> Subscriptions => Set<CustomerSubscription>();
@@ -47,9 +66,14 @@ public sealed class MintoDbContext(DbContextOptions<MintoDbContext> options) : D
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<Product>().HasKey(x => x.Id); b.Entity<Product>().Property(x => x.Price).HasPrecision(12, 2);
+        b.Entity<ProductImage>().HasKey(x => x.Id); b.Entity<ProductImage>().HasIndex(x => new { x.ProductId, x.SortOrder });
+        b.Entity<MarketingBanner>().HasKey(x => x.Id); b.Entity<MarketingBanner>().HasIndex(x => new { x.Placement, x.IsActive, x.StartsAt, x.EndsAt });
+        b.Entity<AdminCampaign>().HasKey(x => x.Id); b.Entity<AdminCampaign>().Property(x => x.Budget).HasPrecision(12, 2); b.Entity<AdminCampaign>().HasIndex(x => x.CouponCode).IsUnique(); b.Entity<City>().HasKey(x => x.Id); b.Entity<City>().HasIndex(x => x.Code).IsUnique(); b.Entity<ServiceZone>().HasKey(x => x.Id); b.Entity<ServiceZone>().HasIndex(x => new { x.CityId, x.Name }).IsUnique(); b.Entity<ServiceZone>().HasIndex(x => x.StoreId); b.Entity<AdminPayout>().HasKey(x => x.Id); b.Entity<AdminPayout>().Property(x => x.Amount).HasPrecision(12, 2); b.Entity<AdminPayout>().HasIndex(x => new { x.PayeeType, x.PayeeId, x.Status }); b.Entity<StripeConnectedAccount>().HasKey(x => x.Id); b.Entity<StripeConnectedAccount>().HasIndex(x => new { x.PayeeType, x.PayeeId }).IsUnique(); b.Entity<StripeConnectedAccount>().HasIndex(x => x.StripeAccountId).IsUnique(); b.Entity<RolePermissionGrant>().HasKey(x => x.Id); b.Entity<RolePermissionGrant>().HasIndex(x => new { x.Role, x.Permission }).IsUnique(); b.Entity<StripeWebhookEvent>().HasKey(x => x.EventId);
+        b.Entity<Product>().HasIndex(x => x.SkuCode).IsUnique().HasFilter("\"SkuCode\" IS NOT NULL");
         b.Entity<ProductCategory>().HasKey(x => x.Id); b.Entity<ProductCategory>().HasOne<ProductCategory>().WithMany().HasForeignKey(x => x.ParentCategoryId).OnDelete(DeleteBehavior.Restrict); b.Entity<ProductCategory>().HasIndex(x => new { x.ParentCategoryId, x.Name }).IsUnique();
-        b.Entity<InventoryItem>().HasKey(x => x.ProductId); b.Entity<InventoryItem>().Property(x => x.Version).IsConcurrencyToken();
-        b.Entity<Order>().HasKey(x => x.Id); b.Entity<Order>().Property(x => x.Version).IsConcurrencyToken(); b.Entity<Order>().HasIndex(x => new { x.CustomerId, x.IdempotencyKey }).IsUnique(); b.Entity<Order>().Property(x => x.Total).HasPrecision(12, 2); b.Entity<Order>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.OrderId);
+        b.Entity<InventoryItem>().HasKey(x => x.ProductId); b.Entity<InventoryItem>().Property(x => x.Version).IsConcurrencyToken(); b.Entity<StoreInventoryItem>().HasKey(x => new { x.ProductId, x.StoreId }); b.Entity<StoreInventoryItem>().Property(x => x.Version).IsConcurrencyToken(); b.Entity<StoreProductAvailability>().HasKey(x => new { x.ProductId, x.StoreId }); b.Entity<StockMovement>().HasKey(x => x.Id); b.Entity<StockMovement>().HasIndex(x => new { x.StoreId, x.CreatedAt });
+        b.Entity<ProductStoreLocation>().HasKey(x => new { x.ProductId, x.StoreId }); b.Entity<PickerOutOfStockReport>().HasKey(x => x.Id);
+        b.Entity<Order>().HasKey(x => x.Id); b.Entity<Order>().Property(x => x.Version).IsConcurrencyToken(); b.Entity<Order>().HasIndex(x => new { x.CustomerId, x.IdempotencyKey }).IsUnique(); b.Entity<Order>().Property(x => x.Total).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.DistanceKm).HasPrecision(10, 3); b.Entity<Order>().Property(x => x.RiderRatePerKm).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.RiderPay).HasPrecision(12, 2); b.Entity<Order>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.OrderId);
         b.Entity<OrderLine>().HasKey(x => x.Id); b.Entity<OrderLine>().Property(x => x.UnitPrice).HasPrecision(12, 2);
         b.Entity<Cart>().HasKey(x => x.Id); b.Entity<Cart>().HasIndex(x => x.CustomerId).IsUnique(); b.Entity<Cart>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CartId);
         b.Entity<CartLine>().HasKey(x => x.Id); b.Entity<CartLine>().HasIndex(x => new { x.CartId, x.ProductId }).IsUnique();
@@ -58,12 +82,12 @@ public sealed class MintoDbContext(DbContextOptions<MintoDbContext> options) : D
         b.Entity<ReplacementRequest>().HasKey(x => x.Id); b.Entity<DeliveryProof>().HasKey(x => x.Id);
         b.Entity<OrderLocation>().HasKey(x => x.Id); b.Entity<Complaint>().HasKey(x => x.Id); b.Entity<Refund>().HasKey(x => x.Id);
         b.Entity<InventoryBatch>().HasKey(x => x.Id); b.Entity<StaffShift>().HasKey(x => x.Id); b.Entity<CashSettlement>().HasKey(x => x.Id); b.Entity<RiderGigSlot>().HasKey(x => x.Id); b.Entity<RiderGigSlot>().Property(x => x.Incentive).HasPrecision(12, 2); b.Entity<RiderGigSlot>().Property(x => x.ExtraCharge).HasPrecision(12, 2); b.Entity<RiderGigBooking>().HasKey(x => x.Id); b.Entity<RiderGigBooking>().HasIndex(x => new { x.RiderId, x.GigSlotId }).IsUnique(); b.Entity<RiderOffer>().HasKey(x => x.Id);
-        b.Entity<Coupon>().HasKey(x => x.Id); b.Entity<Coupon>().HasIndex(x => x.Code).IsUnique(); b.Entity<CouponRedemption>().HasKey(x => x.Id); b.Entity<CouponRedemption>().HasIndex(x => new { x.CouponId, x.OrderId }).IsUnique(); b.Entity<CouponRedemption>().HasIndex(x => new { x.CouponId, x.CustomerId }); b.Entity<CheckoutRule>().HasKey(x => x.Id); b.Entity<CustomerWallet>().HasKey(x => x.CustomerId); b.Entity<CustomerWallet>().Property(x => x.Balance).HasPrecision(12, 2).IsConcurrencyToken(); b.Entity<WalletEntry>().HasKey(x => x.Id); b.Entity<WalletEntry>().Property(x => x.Amount).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.DeliveryCharge).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.HandlingCharge).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.CouponDiscount).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.WalletApplied).HasPrecision(12, 2); b.Entity<Referral>().Property(x => x.RewardAmount).HasPrecision(12, 2);
+        b.Entity<Coupon>().HasKey(x => x.Id); b.Entity<Coupon>().HasIndex(x => x.Code).IsUnique(); b.Entity<CouponRedemption>().HasKey(x => x.Id); b.Entity<CouponRedemption>().HasIndex(x => new { x.CouponId, x.OrderId }).IsUnique(); b.Entity<CouponRedemption>().HasIndex(x => new { x.CouponId, x.CustomerId }); b.Entity<CheckoutRule>().HasKey(x => x.Id); b.Entity<CheckoutRule>().Property(x => x.RiderRatePerKm).HasPrecision(12, 2); b.Entity<CustomerWallet>().HasKey(x => x.CustomerId); b.Entity<CustomerWallet>().Property(x => x.Balance).HasPrecision(12, 2).IsConcurrencyToken(); b.Entity<WalletEntry>().HasKey(x => x.Id); b.Entity<WalletEntry>().HasIndex(x => x.AdminRequestId).IsUnique().HasFilter("\"AdminRequestId\" IS NOT NULL"); b.Entity<WalletEntry>().Property(x => x.Amount).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.DeliveryCharge).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.HandlingCharge).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.CouponDiscount).HasPrecision(12, 2); b.Entity<Order>().Property(x => x.WalletApplied).HasPrecision(12, 2); b.Entity<Referral>().Property(x => x.RewardAmount).HasPrecision(12, 2);
         b.Entity<LoyaltyAccount>().HasKey(x => x.CustomerId); b.Entity<PushSubscription>().HasKey(x => x.Id); b.Entity<AuditEntry>().HasKey(x => x.Id);
-        b.Entity<StoreBranch>().HasKey(x => x.Id); b.Entity<StoreAllocationCode>().HasKey(x => x.Id); b.Entity<StoreAllocationCode>().Property(x => x.Version).IsConcurrencyToken(); b.Entity<StoreAllocationCode>().HasIndex(x => new { x.StoreId, x.TokenHash }).IsUnique(); b.Entity<QualityCheck>().HasKey(x => x.Id); b.Entity<Handover>().HasKey(x => x.Id); b.Entity<Handover>().HasIndex(x => x.OrderId).IsUnique(); b.Entity<RiderIssue>().HasKey(x => x.Id); b.Entity<RiderRating>().HasKey(x => x.Id); b.Entity<VehicleReminder>().HasKey(x => x.Id);
+        b.Entity<StoreBranch>().HasKey(x => x.Id); b.Entity<StoreProductPrice>().HasKey(x => new { x.ProductId, x.StoreId }); b.Entity<StoreProductPrice>().Property(x => x.Price).HasPrecision(12, 2); b.Entity<StoreAllocationCode>().HasKey(x => x.Id); b.Entity<StoreAllocationCode>().Property(x => x.Version).IsConcurrencyToken(); b.Entity<StoreAllocationCode>().HasIndex(x => new { x.StoreId, x.TokenHash }).IsUnique(); b.Entity<QualityCheck>().HasKey(x => x.Id); b.Entity<PackingReview>().HasKey(x => x.Id); b.Entity<StaffMember>().HasKey(x => x.Id); b.Entity<StaffMember>().HasIndex(x => new { x.StoreId, x.UserId }).IsUnique(); b.Entity<IdentityAccount>().HasKey(x => x.Id); b.Entity<IdentityAccount>().HasIndex(x => x.Email).IsUnique(); b.Entity<Handover>().HasKey(x => x.Id); b.Entity<Handover>().HasIndex(x => x.OrderId).IsUnique(); b.Entity<RiderIssue>().HasKey(x => x.Id); b.Entity<RiderRating>().HasKey(x => x.Id); b.Entity<VehicleReminder>().HasKey(x => x.Id);
         b.Entity<CustomerAddress>().HasKey(x => x.Id); b.Entity<ProductReview>().HasKey(x => x.Id); b.Entity<CustomerSubscription>().HasKey(x => x.Id); b.Entity<SupportMessage>().HasKey(x => x.Id); b.Entity<PaymentRecord>().HasKey(x => x.Id); b.Entity<Referral>().HasKey(x => x.Id); b.Entity<CustomerPreference>().HasKey(x => x.CustomerId); b.Entity<WishlistItem>().HasKey(x => x.Id);
         b.Entity<Supplier>().HasKey(x => x.Id); b.Entity<PurchaseOrder>().HasKey(x => x.Id); b.Entity<PurchaseOrder>().HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.PurchaseOrderId); b.Entity<PurchaseOrderLine>().HasKey(x => x.Id); b.Entity<StockTransfer>().HasKey(x => x.Id); b.Entity<LoginHistory>().HasKey(x => x.Id);
-        b.Entity<OrderEvent>().HasKey(x => x.Id); b.Entity<StaffAssignment>().HasKey(x => x.Id); b.Entity<LeaveRequest>().HasKey(x => x.Id); b.Entity<PerformanceSnapshot>().HasKey(x => x.Id); b.Entity<Notification>().HasKey(x => x.Id);
+        b.Entity<OrderEvent>().HasKey(x => x.Id); b.Entity<StaffAssignment>().HasKey(x => x.Id); b.Entity<LeaveRequest>().HasKey(x => x.Id); b.Entity<PerformanceSnapshot>().HasKey(x => x.Id); b.Entity<PickerIncentive>().HasKey(x => x.Id); b.Entity<PickerIncentive>().Property(x => x.Amount).HasPrecision(12, 2); b.Entity<PickerIncentive>().HasIndex(x => new { x.PickerId, x.Period }).IsUnique(); b.Entity<Notification>().HasKey(x => x.Id);
         b.Entity<OtpChallenge>().HasKey(x => x.Id);
         b.Entity<CustomerAccount>().HasKey(x => x.Id); b.Entity<CustomerAccount>().HasIndex(x => x.Phone).IsUnique();
     }

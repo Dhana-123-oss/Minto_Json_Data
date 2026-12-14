@@ -12,9 +12,21 @@ services:
     ports: ["6379:6379"]
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
-    command: start-dev
+    command: start-dev --import-realm
     environment: {KC_BOOTSTRAP_ADMIN_USERNAME: admin, KC_BOOTSTRAP_ADMIN_PASSWORD: admin}
     ports: ["8080:8080"]
+    volumes: ["./keycloak:/opt/keycloak/data/import:ro"]
+  minio:
+    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+    command: server /data --console-address :9001
+    environment: {MINIO_ROOT_USER: minto_dev, MINIO_ROOT_PASSWORD: minto_dev_password}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minto_media:/data]
+  minio-init:
+    image: minio/mc:RELEASE.2024-12-13T22-19-12Z
+    depends_on: [minio]
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["until mc alias set local http://minio:9000 minto_dev minto_dev_password; do sleep 1; done; mc mb --ignore-existing local/minto-media; mc anonymous set download local/minto-media"]
   traefik:
     image: traefik:v3.2
     command: --api.insecure=true --providers.docker=true --entrypoints.web.address=:80
@@ -23,10 +35,23 @@ services:
   api:
     build: {context: .., dockerfile: compose/Dockerfile.api}
     environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      Database__Provider: Postgres
       ConnectionStrings__Minto: 'Host=postgres;Database=minto;Username=minto;Password=minto'
       RabbitMq__Host: rabbitmq
       RabbitMq__User: guest
       RabbitMq__Password: guest
+      Media__S3__Bucket: minto-media
+      Media__S3__Region: us-east-1
+      Media__S3__Endpoint: http://minio:9000
+      Media__PublicBaseUrl: http://localhost:9000/minto-media
+      AWS_ACCESS_KEY_ID: minto_dev
+      AWS_SECRET_ACCESS_KEY: minto_dev_password
     ports: ["5080:8080"]
-    depends_on: [postgres, rabbitmq, valkey, keycloak]
-volumes: {minto_pg: {}}
+    depends_on:
+      postgres: {condition: service_started}
+      rabbitmq: {condition: service_started}
+      valkey: {condition: service_started}
+      keycloak: {condition: service_started}
+      minio-init: {condition: service_completed_successfully}
+volumes: {minto_pg: {}, minto_media: {}}

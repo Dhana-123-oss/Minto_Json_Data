@@ -82,6 +82,17 @@ public sealed class RuntimeConfigurationTests
         var configuration = Configuration(
             ("ConnectionStrings:Minto", "Host=db;Database=minto"),
             ("Keycloak:Authority", "https://identity.example.com/realms/minto"),
+            ("Keycloak:Audience", "minto-api"),
+            ("Keycloak:AdminClientId", "minto-admin"),
+            ("Keycloak:AdminRedirectUri", "https://admin.example.com/"),
+            ("AdminMfa:RequiredAcr", "urn:minto:mfa"),
+            ("Media:S3:Bucket", "minto-test-images"),
+            ("Media:PublicBaseUrl", "https://cdn.example.com"),
+            ("Stripe:SecretKey", "sk_live_testfixture"),
+            ("Stripe:WebhookSecret", "whsec_testfixture"),
+            ("Stripe:CheckoutBaseUrl", "https://shop.example.com"),
+            ("Stripe:ConnectReturnBaseUrl", "https://admin.example.com"),
+            ("Stripe:ConnectPayoutsEnabled", "true"),
             ("Cors:AllowedOrigins", "https://app.example.com,https://admin.example.com"));
         Assert.Equal(2, RuntimeConfiguration.ValidateProduction(configuration, environment).Length);
     }

@@ -1,6 +1,12 @@
 export type PickerSession = { accessToken: string; userId: string; name: string; role: string };
 export type PickerOrder = { id: string; status: string; address: string; total: number; paymentMethod: string; priority?: boolean; riderId?: string; pickupCode?: string; createdAt: string; lines: { productId: string; productName: string; quantity: number; unitPrice: number }[] };
-export type PickerItem = { id: string; productId: string; productName: string; quantity: number; picked: number; barcode: string };
+export type PickerItem = { id: string; productId: string; productName: string; quantity: number; picked: number; missing:number; barcode: string; shelf?: string|null; rack?: string|null };
 export type PickerStore = { id: string; name: string; address: string };
 export type Shift = { id: string; storeId: string; startsAt: string; endsAt: string; status: string };
-export type PickerWorkspace = { completedOrders: number; activeOrders: number; shifts: Shift[] };
+export type PickerPerformance = { ordersCompleted:number;activeOrders:number;itemsMissed:number;accuracyPercent:number;averageMinutes:number;currentMonthIncentive:number|null;currentMonthIncentiveNote:string|null;incentives:{id:string;period:string;amount:number;note:string|null;configuredAt:string}[];history:{orderId:string;completedAt:string;itemsRequested:number;itemsPicked:number;accuracyPercent:number;durationMinutes:number|null}[] };
+export type PickerPackage = { id:string;label:string;itemIds:string[] };
+export type PickerWorkspace = { completedOrders: number; activeOrders: number; shifts: Shift[]; activeStoreId?: string };
+export type PickerReplacement = { id:string;orderLineId:string;replacementProductId:string;replacementProductName:string;reason:string;status:string;createdAt:string };
+export type PickerOutOfStockReport = { id:string;orderLineId:string;missingQuantity:number;note:string|null;resolved:boolean;reportedAt:string };
+export type PickerHistoryEntry = {id:string;status:string;completedAt:string;storeId:string|null;itemCount:number;products:{productName:string;quantity:number;pickedQuantity:number;missingQuantity:number}[]};
+export type PickerHistoryResponse = {total:number;skip:number;take:number;items:PickerHistoryEntry[]};

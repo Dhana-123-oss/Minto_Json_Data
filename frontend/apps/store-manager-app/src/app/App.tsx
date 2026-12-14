@@ -1,35 +1,226 @@
-import{useCallback,useEffect,useState,type FormEvent}from'react';
-import{api,clearSession,getSession}from'../services/api';
-import{getSelectedStore,setSelectedStore}from'../store/selected-store.store';
-import type{ManagerSession,Store,Product,Supplier,PurchaseOrder,Transfer,Shift,Summary,Report}from'../types';
-import{ManagerSignIn}from'../features/authentication/ManagerSignIn';import{Sidebar}from'../components/layout/Sidebar';import{Header}from'../components/layout/Header';import{StoreSelector}from'../components/layout/StoreSelector';import{DashboardPage}from'../features/dashboard/pages/DashboardPage';import{InventoryPage}from'../features/inventory/pages/InventoryPage';import{LowStockPage}from'../features/inventory/pages/LowStockPage';import{LiveOrderBoardPage}from'../features/live-orders/pages/LiveOrderBoardPage';import{StoreAllocationQr}from'../features/live-orders/components/StoreAllocationQr';
-import{RiderApplications}from'../features/riders/RiderApplications';
-import'../styles/rider-applications.css';
-type Tab='dashboard'|'orders'|'allocation'|'inventory'|'suppliers'|'transfers'|'team'|'riders'|'reports'|'settings';
-export default function App(){const[session,setSession]=useState<ManagerSession|null>(()=>getSession());const[tab,setTab]=useState<Tab>('dashboard');const[stores,setStores]=useState<Store[]>([]);const[storeId,setStoreId]=useState(()=>getSelectedStore());const[products,setProducts]=useState<Product[]>([]);const[suppliers,setSuppliers]=useState<Supplier[]>([]);const[purchaseOrders,setPurchaseOrders]=useState<PurchaseOrder[]>([]);const[transfers,setTransfers]=useState<Transfer[]>([]);const[shifts,setShifts]=useState<Shift[]>([]);const[summary,setSummary]=useState<Summary|null>(null);const[report,setReport]=useState<Report|null>(null);const[lowStock,setLowStock]=useState<{id:string;name:string;available:number}[]>([]);const[loading,setLoading]=useState(false);const[busy,setBusy]=useState(false);const[error,setError]=useState('');const[notice,setNotice]=useState('');const[supplierName,setSupplierName]=useState('');const[supplierContact,setSupplierContact]=useState('');const[purchaseSupplier,setPurchaseSupplier]=useState('');const[purchaseProduct,setPurchaseProduct]=useState('');const[purchaseQuantity,setPurchaseQuantity]=useState(10);const[transferFrom,setTransferFrom]=useState('');const[transferTo,setTransferTo]=useState('');const[transferProduct,setTransferProduct]=useState('');const[transferQuantity,setTransferQuantity]=useState(1);const[storeDraft,setStoreDraft]=useState<Store|null>(null);
-  const activeStore=stores.find(item=>item.id===storeId);const title:Record<Tab,string>={dashboard:'Store overview',orders:'Live order board',allocation:'Rider allocation QR',inventory:'Inventory',suppliers:'Suppliers & purchase orders',transfers:'Stock transfers',team:'Team & shifts',riders:'Rider applications',reports:'Reports',settings:'Store settings'};
-  const load=useCallback(async(quiet=false)=>{if(!session)return;if(!quiet)setLoading(true);try{const[storeData,productData,supplierData,poData,transferData,shiftData,summaryData,reportData,alerts]=await Promise.all([api<Store[]>('/features/stores'),api<Product[]>('/features/catalog/products'),api<Supplier[]>('/features/suppliers'),api<PurchaseOrder[]>('/features/purchase-orders'),api<Transfer[]>('/features/stock-transfers'),api<Shift[]>('/features/shifts'),api<Summary>('/features/dashboard'),api<Report>('/features/reports'),api<{lowStock:{id:string;name:string;available:number}[]}>('/features/inventory/alerts')]);setStores(storeData);setProducts(productData);setSuppliers(supplierData);setPurchaseOrders(poData);setTransfers(transferData);setShifts(shiftData);setSummary(summaryData);setReport(reportData);setLowStock(alerts.lowStock);setStoreId(current=>current||storeData[0]?.id||'');if(!purchaseSupplier&&supplierData[0])setPurchaseSupplier(supplierData[0].id);if(!purchaseProduct&&productData[0])setPurchaseProduct(productData[0].id);if(!transferFrom&&storeData[0])setTransferFrom(storeData[0].id);if(!transferTo&&storeData[1])setTransferTo(storeData[1].id);setError('')}catch(cause){setError(cause instanceof Error?cause.message:'Could not load store operations.')}finally{if(!quiet)setLoading(false)}},[session,purchaseSupplier,purchaseProduct,transferFrom,transferTo]);
-  useEffect(()=>{void load()},[load]);useEffect(()=>{if(activeStore)setStoreDraft({...activeStore,opensAt:activeStore.opensAt.slice(0,5),closesAt:activeStore.closesAt.slice(0,5)})},[storeId,stores]);
-  function selectStore(id:string){setStoreId(id);setSelectedStore(id)}
-  async function run(action:()=>Promise<unknown>,message:string){if(busy)return;setBusy(true);setError('');setNotice('');try{await action();setNotice(message);await load(true)}catch(cause){setError(cause instanceof Error?cause.message:'The change could not be saved.')}finally{setBusy(false)}}
-  async function updateStock(id:string,available:number){await run(()=>api(`/features/catalog/products/${id}/stock`,{available},'PUT'),'Inventory quantity saved.')}
-  async function createProduct(body:{name:string;category:string;price:number;stock:number}){await run(()=>api('/features/catalog/products',{...body,isActive:true}),'Product added to the catalog.')}
-  async function addSupplier(e:FormEvent){e.preventDefault();if(!supplierName.trim())return;await run(()=>api('/features/suppliers',{name:supplierName.trim(),contact:supplierContact.trim()}),'Supplier added.');setSupplierName('');setSupplierContact('')}
-  async function createPO(e:FormEvent){e.preventDefault();if(!purchaseSupplier||!storeId||!purchaseProduct||purchaseQuantity<1)return;await run(()=>api('/features/purchase-orders',{supplierId:purchaseSupplier,storeId,lines:[{productId:purchaseProduct,quantity:purchaseQuantity}]}),'Purchase order created.')}
-  async function createTransfer(e:FormEvent){e.preventDefault();if(!transferFrom||!transferTo||transferFrom===transferTo||!transferProduct||transferQuantity<1)return;await run(()=>api('/features/stock-transfers',{fromStoreId:transferFrom,toStoreId:transferTo,productId:transferProduct,quantity:transferQuantity}),'Stock transfer requested.')}
-  async function updateAttendance(shift:Shift){const status=shift.status==='CheckedIn'?'CheckedOut':'CheckedIn';await run(()=>api(`/features/shifts/${shift.id}/attendance`,{status}),'Attendance updated.')}
-  async function saveStore(e:FormEvent){e.preventDefault();if(!storeDraft)return;await run(()=>api(`/features/stores/${storeDraft.id}`,storeDraft,'PUT'),'Branch settings saved.')}
-  if(!session)return <ManagerSignIn onSignedIn={()=>setSession(getSession())}/>;
-  return <div className="manager-app"><Sidebar active={tab} onNavigate={value=>setTab(value as Tab)} storeName={activeStore?.name||''} manager={session.name} onSignOut={()=>{clearSession();setSession(null)}}/><main className="main-area"><Header title={title[tab]} storeName={activeStore?.name||'Select a branch'} onRefresh={()=>void load()} busy={loading||busy}/><div className="toolbar-row"><StoreSelector stores={stores} value={storeId} onChange={selectStore}/><span className="branch-status"><i className={activeStore?.isOpen?'open':''}/>{activeStore?.isOpen?'Branch open':'Branch closed'}</span></div>{error&&<div className="alert" role="alert">{error}</div>}{notice&&<div className="notice" role="status">✓ {notice}</div>}{loading&&!stores.length?<p className="loading-note">Loading branch data…</p>:<>
-    {tab==='dashboard'&&<><DashboardPage summary={summary} report={report} lowStock={lowStock} onInventory={()=>setTab('inventory')} onOrders={()=>setTab('orders')}/><p className="scope-note">Reports and inventory currently use shared Minto data across branches; branch-level filtering is not provided by the current API.</p></>}
-    {tab==='orders'&&<LiveOrderBoardPage/>}{tab==='allocation'&&<StoreAllocationQr storeId={storeId} storeName={activeStore?.name||''} isOpen={!!activeStore?.isOpen}/>}
-    {tab==='inventory'&&<InventoryPage products={products} onStock={updateStock} onCreate={createProduct} loading={busy}/>}
-    {tab==='suppliers'&&<section className="content-panel"><div className="section-heading"><div><small>PROCUREMENT</small><h2>Suppliers & purchase orders</h2></div></div><form className="form-row" onSubmit={addSupplier}><input required placeholder="Supplier name" value={supplierName} onChange={e=>setSupplierName(e.target.value)}/><input placeholder="Contact details" value={supplierContact} onChange={e=>setSupplierContact(e.target.value)}/><button className="primary-button" disabled={busy}>Add supplier</button></form><div className="data-table"><div className="data-header"><span>SUPPLIER</span><span>CONTACT</span><span>STATUS</span></div>{suppliers.map(item=><div className="data-row" key={item.id}><b>{item.name}</b><span>{item.contact||'—'}</span><span>{item.active?'Active':'Inactive'}</span></div>)}</div><h3 className="subsection-title">Create a purchase order</h3><form className="form-row" onSubmit={createPO}><select required value={purchaseSupplier} onChange={e=>setPurchaseSupplier(e.target.value)}><option value="">Choose supplier</option>{suppliers.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><select required value={purchaseProduct} onChange={e=>setPurchaseProduct(e.target.value)}><option value="">Choose product</option>{products.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><input type="number" min="1" value={purchaseQuantity} onChange={e=>setPurchaseQuantity(Number(e.target.value))}/><button className="primary-button" disabled={busy||!storeId}>Create PO</button></form><div className="data-table"><div className="data-header"><span>ORDER</span><span>SUPPLIER / BRANCH</span><span>STATUS</span></div>{purchaseOrders.map(order=><div className="data-row" key={order.id}><b>PO #{order.id.slice(-8).toUpperCase()}</b><span>{suppliers.find(x=>x.id===order.supplierId)?.name||order.supplierId} · {stores.find(x=>x.id===order.storeId)?.name||order.storeId}</span><span>{order.status}</span></div>)}</div></section>}
-    {tab==='transfers'&&<section className="content-panel"><div className="section-heading"><div><small>BRANCH REPLENISHMENT</small><h2>Stock transfers</h2><p>Request movement of a product between branches.</p></div></div><form className="form-row" onSubmit={createTransfer}><select required value={transferFrom} onChange={e=>setTransferFrom(e.target.value)}><option value="">From branch</option>{stores.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><select required value={transferTo} onChange={e=>setTransferTo(e.target.value)}><option value="">To branch</option>{stores.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><select required value={transferProduct} onChange={e=>setTransferProduct(e.target.value)}><option value="">Product</option>{products.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><input type="number" min="1" value={transferQuantity} onChange={e=>setTransferQuantity(Number(e.target.value))}/><button className="primary-button" disabled={busy||transferFrom===transferTo}>Request transfer</button></form><div className="data-table"><div className="data-header"><span>PRODUCT</span><span>ROUTE</span><span>QUANTITY / STATUS</span></div>{transfers.map(item=><div className="data-row" key={item.id}><b>{products.find(p=>p.id===item.productId)?.name||item.productId}</b><span>{stores.find(s=>s.id===item.fromStoreId)?.name||item.fromStoreId} → {stores.find(s=>s.id===item.toStoreId)?.name||item.toStoreId}</span><span>{item.quantity} · {item.status}</span></div>)}</div></section>}
-    {tab==='team'&&<section className="content-panel"><div className="section-heading"><div><small>PEOPLE & ATTENDANCE</small><h2>Team shifts</h2><p>Review recorded picker and store team attendance.</p></div></div><div className="data-table"><div className="data-header"><span>TEAM MEMBER</span><span>BRANCH / SHIFT</span><span>ATTENDANCE</span></div>{shifts.map(shift=><div className="data-row" key={shift.id}><b>{shift.staffId} · {shift.role}</b><span>{stores.find(s=>s.id===shift.storeId)?.name||shift.storeId} · {new Date(shift.startsAt).toLocaleString()}</span><span className="attendance-cell">{shift.status}<button className="small-action" disabled={busy} onClick={()=>void updateAttendance(shift)}>{shift.status==='CheckedIn'?'Check out':'Check in'}</button></span></div>)}</div>{!shifts.length&&<p className="empty-note">No shifts have been recorded.</p>}</section>}
-    {tab==='riders'&&<RiderApplications/>}
-    {tab==='reports'&&<section className="content-panel"><div className="section-heading"><div><small>OPERATIONS REPORTING</small><h2>Store reports</h2><p>Aggregate activity currently returned by the Minto reporting service.</p></div></div><div className="report-grid"><ReportMetric label="Total orders" value={report?.totalOrders}/><ReportMetric label="Delivered" value={report?.deliveredOrders}/><ReportMetric label="Revenue" value={report?.sales} money/><ReportMetric label="Refunds" value={report?.refunds} money/><ReportMetric label="Complaints" value={report?.complaints}/><ReportMetric label="Riders" value={report?.riders}/><ReportMetric label="Recorded shifts" value={report?.shifts}/></div><p className="api-note">This API does not return a dated sales series or branch-level breakdown, so the dashboard avoids estimating trends.</p></section>}
-    {tab==='settings'&&<section className="content-panel settings-panel"><div className="section-heading"><div><small>BRANCH CONFIGURATION</small><h2>Store settings</h2><p>Manage the selected branch’s service hours and availability.</p></div></div>{storeDraft?<form onSubmit={saveStore} className="settings-form"><label>Branch name<input required value={storeDraft.name} onChange={e=>setStoreDraft({...storeDraft,name:e.target.value})}/></label><label>Address<input required value={storeDraft.address} onChange={e=>setStoreDraft({...storeDraft,address:e.target.value})}/></label><div className="two-fields"><label>Opens at<input type="time" value={storeDraft.opensAt} onChange={e=>setStoreDraft({...storeDraft,opensAt:e.target.value})}/></label><label>Closes at<input type="time" value={storeDraft.closesAt} onChange={e=>setStoreDraft({...storeDraft,closesAt:e.target.value})}/></label></div><label>Delivery radius (km)<input type="number" min="0" step="0.5" value={storeDraft.deliveryRadiusKm} onChange={e=>setStoreDraft({...storeDraft,deliveryRadiusKm:Number(e.target.value)})}/></label><label className="checkbox-row"><input type="checkbox" checked={storeDraft.isOpen} onChange={e=>setStoreDraft({...storeDraft,isOpen:e.target.checked})}/> Accepting store orders</label><button className="primary-button" disabled={busy}>Save branch settings</button></form>:<p>Select a branch above.</p>}</section>}
-  </>}</main></div>;
+import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { api, clearSession, getSession } from '../services/api';
+import { getSelectedStore, setSelectedStore } from '../store/selected-store.store';
+import type { ManagerSession, Store, Product, Supplier, PurchaseOrder, Transfer, Shift, Summary, Report } from '../types';
+import { ManagerSignIn } from '../features/authentication/ManagerSignIn';
+import { Sidebar } from '../components/layout/Sidebar';
+import { Header } from '../components/layout/Header';
+import { StoreSelector } from '../components/layout/StoreSelector';
+import { FormPromptDialog } from '../components/common/FormPromptDialog';
+import { useFormPrompt } from '../hooks/useFormPrompt';
+import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
+import { InventoryPage } from '../features/inventory/pages/InventoryPage';
+import { StoreAllocationQr } from '../features/live-orders/components/StoreAllocationQr';
+import { RiderApplications } from '../features/riders/RiderApplications';
+import { ManagerModulePage } from '../features/operations/ManagerModulePage';
+import { SuppliersPage } from '../features/procurement/SuppliersPage';
+import { StockTransfersPage } from '../features/inventory/StockTransfersPage';
+import { TeamShiftsPage } from '../features/team/TeamShiftsPage';
+import { StoreSettingsPage } from '../features/store-settings/StoreSettingsPage';
+import '../styles/rider-applications.css';
+
+type Tab = string;
+
+const tabTitles: Record<string, string> = {
+  dashboard: 'Store overview', orders: 'Live order board', allocation: 'Rider allocation QR',
+  inventory: 'Inventory', suppliers: 'Suppliers & purchase orders', transfers: 'Stock transfers',
+  team: 'Team & shifts', riders: 'Rider applications', reports: 'Sales & revenue',
+  settings: 'Store settings', handovers: 'Package handovers', partners: 'Delivery partners',
+  receiving: 'Stock receiving', alerts: 'Low stock alerts', availability: 'Product availability',
+  staff: 'Staff management', shifts: 'Shift management', cancellations: 'Cancellation reports',
+  sla: 'SLA monitoring', damaged: 'Damaged products', packing: 'Packing supervision',
+  batches: 'Batch & expiry management', pricing: 'Authorized store pricing', capacity: 'Store capacity',
+  audit: 'Audit history',
+};
+
+const extendedTabs = [
+  'handovers', 'partners', 'receiving', 'alerts', 'availability', 'staff', 'shifts', 'reports',
+  'cancellations', 'sla', 'damaged', 'packing', 'batches', 'pricing', 'capacity', 'audit',
+];
+
+export default function App() {
+  const [session, setSession] = useState<ManagerSession | null>(() => getSession());
+  const [tab, setTab] = useState<Tab>('dashboard');
+  const [stores, setStores] = useState<Store[]>([]);
+  const [storeId, setStoreId] = useState(() => getSelectedStore());
+  const [products, setProducts] = useState<Product[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const [shifts, setShifts] = useState<Shift[]>([]);
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [report, setReport] = useState<Report | null>(null);
+  const [lowStock, setLowStock] = useState<{ id: string; name: string; available: number }[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [storeDraft, setStoreDraft] = useState<Store | null>(null);
+  const prompt = useFormPrompt();
+
+  const activeStore = stores.find(store => store.id === storeId);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!session) return;
+    if (!quiet) setLoading(true);
+
+    try {
+      const scope = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
+      const [storeData, productData, supplierData, purchaseData, transferData, shiftData, summaryData, reportData, alerts] = await Promise.all([
+        api<Store[]>('/features/stores'),
+        api<Product[]>(`/features/catalog/products${scope}`),
+        api<Supplier[]>('/features/suppliers'),
+        api<PurchaseOrder[]>('/features/purchase-orders'),
+        api<Transfer[]>('/features/stock-transfers'),
+        api<Shift[]>(`/features/shifts${scope}`),
+        api<Summary>(`/features/dashboard${scope}`),
+        api<Report>(`/manager/reports${scope}`),
+        api<{ lowStock: { id: string; name: string; available: number }[] }>(`/manager/alerts${scope}`),
+      ]);
+
+      setStores(storeData);
+      setProducts(productData);
+      setSuppliers(supplierData);
+      setPurchaseOrders(purchaseData);
+      setTransfers(transferData);
+      setShifts(shiftData);
+      setSummary(summaryData);
+      setReport(reportData);
+      setLowStock(alerts.lowStock);
+      setStoreId(current => current || storeData[0]?.id || '');
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load store operations.');
+    } finally {
+      if (!quiet) setLoading(false);
+    }
+  }, [session, storeId]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (activeStore) {
+      setStoreDraft({
+        ...activeStore,
+        opensAt: activeStore.opensAt.slice(0, 5),
+        closesAt: activeStore.closesAt.slice(0, 5),
+      });
+    }
+  }, [storeId, stores]);
+
+  function selectStore(id: string) {
+    setStoreId(id);
+    setSelectedStore(id);
+  }
+
+  async function run(action: () => Promise<unknown>, message: string) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await action();
+      setNotice(message);
+      await load(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The change could not be saved.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateStock(id: string, available: number) {
+    const reason = await prompt.ask('Reason for this stock adjustment');
+    if (!reason?.trim()) return;
+    await run(() => api(`/features/catalog/products/${id}/stock`, { available, storeId, reason }, 'PUT'), 'Branch inventory quantity saved.');
+  }
+
+  async function updateLocation(id: string, shelf: string, rack: string) {
+    await run(() => api(`/features/inventory/products/${id}/location`, { storeId, shelf, rack }, 'PUT'), 'Shelf and rack location saved.');
+  }
+
+  async function createProduct(body: { name: string; category: string; price: number; stock: number }) {
+    await run(() => api('/features/catalog/products', { ...body, isActive: true, storeId }), 'Product added to this branch inventory.');
+  }
+
+  async function addSupplier(name: string, contact: string) {
+    await run(() => api('/features/suppliers', { name, contact }), 'Supplier added.');
+  }
+
+  async function createPurchaseOrder(supplierId: string, productId: string, quantity: number) {
+    if (!storeId) return;
+    await run(() => api('/features/purchase-orders', { supplierId, storeId, lines: [{ productId, quantity }] }), 'Purchase order created.');
+  }
+
+  async function createTransfer(fromStoreId: string, toStoreId: string, productId: string, quantity: number) {
+    await run(() => api('/features/stock-transfers', { fromStoreId, toStoreId, productId, quantity }), 'Stock transfer requested.');
+  }
+
+  async function transferAction(id: string, action: 'dispatch' | 'receive' | 'reject') {
+    const reason = action === 'reject' ? await prompt.ask('Enter rejection reason') : null;
+    if (action === 'reject' && !reason?.trim()) return;
+    const body = action === 'reject' ? { storeId, reason: reason!.trim() } : {};
+    await run(() => api(`/manager/transfers/${id}/${action}`, body), 'Stock transfer lifecycle updated.');
+  }
+
+  async function updateAttendance(shift: Shift) {
+    const status = shift.status === 'CheckedIn' ? 'CheckedOut' : 'CheckedIn';
+    await run(() => api(`/features/shifts/${shift.id}/attendance`, { status }), 'Attendance updated.');
+  }
+
+  async function saveStore(event: FormEvent) {
+    event.preventDefault();
+    if (!storeDraft) return;
+    await run(() => api(`/features/stores/${storeDraft.id}`, storeDraft, 'PUT'), 'Branch settings saved.');
+  }
+
+  if (!session) return <ManagerSignIn onSignedIn={() => setSession(getSession())} />;
+
+  return (
+    <div className="manager-app">
+      <Sidebar
+        active={tab}
+        onNavigate={value => setTab(value as Tab)}
+        storeName={activeStore?.name || ''}
+        manager={session.name}
+        onSignOut={() => { clearSession(); setSession(null); }}
+      />
+      <main className="main-area">
+        <Header title={tabTitles[tab]} storeName={activeStore?.name || 'Select a branch'} onRefresh={() => void load()} busy={loading || busy} />
+        <div className="toolbar-row">
+          <StoreSelector stores={stores} value={storeId} onChange={selectStore} />
+          <span className="branch-status"><i className={activeStore?.isOpen ? 'open' : ''} />{activeStore?.isOpen ? 'Branch open' : 'Branch closed'}</span>
+        </div>
+        {error && <div className="alert" role="alert">{error}</div>}
+        {notice && <div className="notice" role="status">✓ {notice}</div>}
+
+        {loading && !stores.length ? <p className="loading-note">Loading branch data…</p> : (
+          <>
+            {tab === 'dashboard' && <>
+              <DashboardPage summary={summary} report={report} lowStock={lowStock} onInventory={() => setTab('inventory')} onOrders={() => setTab('orders')} />
+              <p className="scope-note">Order, stock, partner, and sales metrics reflect the selected branch.</p>
+            </>}
+            {tab === 'orders' && <ManagerModulePage module="orders" storeId={storeId} stores={stores} products={products} purchaseOrders={purchaseOrders} shifts={shifts} onRefresh={() => void load(true)} />}
+            {tab === 'allocation' && <StoreAllocationQr storeId={storeId} storeName={activeStore?.name || ''} isOpen={!!activeStore?.isOpen} />}
+            {tab === 'inventory' && <InventoryPage products={products} storeId={storeId} onStock={updateStock} onLocation={updateLocation} onCreate={createProduct} loading={busy} />}
+            {tab === 'suppliers' && <SuppliersPage suppliers={suppliers} purchaseOrders={purchaseOrders} stores={stores} products={products} busy={busy} storeId={storeId} onAddSupplier={addSupplier} onCreatePurchaseOrder={createPurchaseOrder} />}
+            {tab === 'transfers' && <StockTransfersPage transfers={transfers} stores={stores} products={products} busy={busy} onCreate={createTransfer} onAction={transferAction} />}
+            {tab === 'team' && <TeamShiftsPage shifts={shifts} stores={stores} busy={busy} onAttendance={updateAttendance} />}
+            {tab === 'riders' && <RiderApplications />}
+            {extendedTabs.includes(tab) && <ManagerModulePage module={tab} storeId={storeId} stores={stores} products={products} purchaseOrders={purchaseOrders} shifts={shifts} onRefresh={() => void load(true)} />}
+            {tab === 'settings' && <StoreSettingsPage store={storeDraft} busy={busy} onChange={setStoreDraft} onSave={saveStore} />}
+          </>
+        )}
+      </main>
+
+      {prompt.request && (
+        <FormPromptDialog
+          request={prompt.request}
+          onClose={() => prompt.finish(null)}
+          onSubmit={value => prompt.finish(value)}
+          onChange={prompt.update}
+        />
+      )}
+    </div>
+  );
 }
-function ReportMetric({label,value,money=false}:{label:string;value?:number;money?:boolean}){return <article className="report-metric"><small>{label}</small><b>{value===undefined?'—':money?`₹${value.toLocaleString('en-IN')}`:value.toLocaleString('en-IN')}</b></article>}

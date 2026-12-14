@@ -13,31 +13,81 @@ namespace Minto.Api.Identity;
 /// <summary>Authentication and identity routes.</summary>
 public static class IdentityEndpoints
 {
+    public static async Task EnsureBootstrapManagerAccountAsync(WebApplication app)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MintoDbContext>();
+        var configuration = app.Configuration;
+        var email = configuration["Identity:BootstrapManagerEmail"]?.Trim().ToLowerInvariant();
+        var password = configuration["Identity:BootstrapManagerPassword"];
+        var name = configuration["Identity:BootstrapManagerName"]?.Trim();
+        var storeId = configuration["Identity:BootstrapManagerStoreId"]?.Trim();
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        {
+            if (!app.Environment.IsDevelopment() && !await db.IdentityAccounts.AnyAsync(x => x.Role == "Manager" && x.Active))
+                throw new InvalidOperationException("Configure Identity:BootstrapManagerEmail and Identity:BootstrapManagerPassword to provision the first manager account.");
+            return;
+        }
+        if (password.Length < 12) throw new InvalidOperationException("Identity:BootstrapManagerPassword must be at least 12 characters long.");
+        if (!System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email) throw new InvalidOperationException("Identity:BootstrapManagerEmail must be a valid email address.");
+        if (!string.IsNullOrWhiteSpace(storeId) && (!Guid.TryParse(storeId, out var storeGuid) || !await db.Stores.AnyAsync(x => x.Id == storeGuid))) throw new InvalidOperationException("Identity:BootstrapManagerStoreId must refer to an existing store.");
+        var existing = await db.IdentityAccounts.SingleOrDefaultAsync(x => x.Email == email);
+        if (existing is not null)
+        {
+            if (!string.Equals(existing.Role, "Manager", StringComparison.Ordinal)) throw new InvalidOperationException("The bootstrap manager email is already used by a non-manager account.");
+            return;
+        }
+        db.IdentityAccounts.Add(new IdentityAccount { Name = string.IsNullOrWhiteSpace(name) ? "Store Manager" : name, Email = email, PasswordHash = PasswordHashing.Hash(password), Role = "Manager", StoreId = string.IsNullOrWhiteSpace(storeId) ? null : storeId });
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>Maps login and current-user routes.</summary>
     public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/identity").WithTags("Identity");
+        group.MapGet("/admin-auth-config", (IConfiguration configuration, IWebHostEnvironment environment) =>
+        {
+            if (environment.IsDevelopment()) return Results.Ok(new AdminAuthConfig(false, null, null, null, null));
+            return Results.Ok(new AdminAuthConfig(true, configuration["Keycloak:Authority"], configuration["Keycloak:AdminClientId"], configuration["Keycloak:AdminRedirectUri"], configuration["AdminMfa:RequiredAcr"]));
+        }).AllowAnonymous();
         group.MapPost("/login", LoginAsync).WithName("Login").AllowAnonymous().Produces<LoginResponse>().ProducesProblem(401);
         group.MapPost("/otp/request", RequestOtpAsync).WithName("RequestOtp").AllowAnonymous();
         group.MapPost("/rider-onboarding/otp", RequestRiderOnboardingOtpAsync).WithName("RequestRiderOnboardingOtp").AllowAnonymous();
         group.MapPost("/otp/verify", VerifyOtpAsync).WithName("VerifyOtp").AllowAnonymous();
         group.MapPost("/customer/onboarding/otp", RequestCustomerOnboardingOtpAsync).WithName("RequestCustomerOnboardingOtp").AllowAnonymous();
-        group.MapGet("/me", (ClaimsPrincipal user) => Results.Ok(new MeResponse(user.FindFirstValue(ClaimTypes.NameIdentifier)!, user.FindFirstValue(ClaimTypes.Email)!, user.FindFirstValue(ClaimTypes.Role)!))).RequireAuthorization();
+        group.MapGet("/me", (ClaimsPrincipal user) => Results.Ok(new MeResponse(user.FindFirstValue(ClaimTypes.NameIdentifier)!, user.FindFirstValue(ClaimTypes.Email)!, user.FindFirstValue(ClaimTypes.Role)!, user.FindFirstValue("name") ?? user.FindFirstValue("preferred_username") ?? "Administrator"))).RequireAuthorization();
         return app;
     }
 
     private static async Task<IResult> LoginAsync(LoginRequest request, IConfiguration configuration, IWebHostEnvironment environment, MintoDbContext db, HttpContext http)
     {
-        if (!environment.IsDevelopment()) return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Development login is disabled", detail: "Configure the production identity provider before accepting logins.");
-        var user = DevUsers.All.FirstOrDefault(candidate => candidate.Email.Equals(request.Email, StringComparison.OrdinalIgnoreCase) && candidate.Password == request.Password);
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password)) return Results.BadRequest(new { error = "Enter your work email and password." });
+        var email = request.Email.Trim().ToLowerInvariant();
+        var account = await db.IdentityAccounts.SingleOrDefaultAsync(x => x.Email == email, http.RequestAborted);
+        if (account is not null)
+        {
+            if (!account.Active || !PasswordHashing.Verify(request.Password, account.PasswordHash)) return Results.Unauthorized();
+            if (account.Role == "Admin" && !environment.IsDevelopment()) return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Administrator sign-in must use the configured identity provider with MFA.");
+            db.LoginHistory.Add(new Domain.LoginHistory { UserId = account.Id, IpAddress = http.Connection.RemoteIpAddress?.ToString() });
+            await db.SaveChangesAsync(http.RequestAborted);
+            var identityToken = CreateIdentityToken(account, configuration, environment);
+            return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(identityToken), account.Id, account.Name, account.Email, account.Role));
+        }
+        var user = environment.IsDevelopment() ? DevUsers.All.FirstOrDefault(candidate => candidate.Email.Equals(email, StringComparison.OrdinalIgnoreCase) && candidate.Password == request.Password) : null;
         if (user is null) return Results.Unauthorized();
         db.LoginHistory.Add(new Domain.LoginHistory { UserId = user.Id, IpAddress = http.Connection.RemoteIpAddress?.ToString() });
-        await db.SaveChangesAsync();
-        var key = RuntimeConfiguration.GetJwtSigningKey(configuration, environment);
-        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, user.Id), new Claim(ClaimTypes.Email, user.Email), new Claim(ClaimTypes.Role, user.Role), new Claim("name", user.Name) };
-        var credentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256);
-        var token = new JwtSecurityToken("minto", "minto-api", claims, expires: DateTime.UtcNow.AddHours(8), signingCredentials: credentials);
+        await db.SaveChangesAsync(http.RequestAborted);
+        var token = CreateToken(user, configuration, environment);
         return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(token), user.Id, user.Name, user.Email, user.Role));
+    }
+
+    private static JwtSecurityToken CreateIdentityToken(IdentityAccount account, IConfiguration configuration, IWebHostEnvironment environment)
+    {
+        var key = RuntimeConfiguration.GetJwtSigningKey(configuration, environment);
+        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, account.Id), new(ClaimTypes.Email, account.Email), new(ClaimTypes.Role, account.Role), new("name", account.Name) };
+        if (!string.IsNullOrWhiteSpace(account.StoreId)) claims.Add(new Claim("store_id", account.StoreId));
+        var credentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256);
+        return new JwtSecurityToken("minto", "minto-api", claims, expires: DateTime.UtcNow.AddHours(8), signingCredentials: credentials);
     }
 
     private static async Task<IResult> RequestOtpAsync(OtpRequest request, MintoDbContext db, IWebHostEnvironment environment, CancellationToken ct)
@@ -164,8 +214,9 @@ public sealed record RiderOnboardingRequest(string FullName, string Phone);
 public sealed record OtpVerifyRequest(Guid ChallengeId, string Code);
 /// <summary>Login response.</summary>
 public sealed record LoginResponse(string AccessToken, string UserId, string Name, string Email, string Role);
+public sealed record AdminAuthConfig(bool Enabled, string? Authority, string? ClientId, string? RedirectUri, string? RequiredAcr);
 /// <summary>Current-user response.</summary>
-public sealed record MeResponse(string UserId, string Email, string Role);
+public sealed record MeResponse(string UserId, string Email, string Role, string Name);
 
 internal sealed record DevUser(string Id, string Name, string Email, string Password, string Role, string Phone);
 internal static class DevUsers

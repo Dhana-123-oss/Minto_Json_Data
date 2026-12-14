@@ -32,6 +32,16 @@ public static class TransitionOperation
         };
         if (!allowed) return Results.Forbid();
         var actor = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+        if (role == "Picker")
+        {
+            var shift = await db.StaffShifts.Where(x => x.StaffId == actor && x.Role == "Picker" && x.Status == AttendanceStatus.CheckedIn).OrderByDescending(x => x.StartsAt).FirstOrDefaultAsync(ct);
+            if (shift is null) return Results.Conflict(new { error = "Check in to a store before working on orders." });
+            var candidate = await db.Orders.FindAsync([id], ct);
+            if (candidate is null) return Results.NotFound();
+            if (candidate.StoreId != shift.StoreId) return Results.Forbid();
+            if (request.Status == OrderStatus.Picked && await db.Replacements.AnyAsync(x => x.OrderId == id && x.Status == ReplacementStatus.Proposed, ct))
+                return Results.Conflict(new { error = "A customer replacement decision is still pending." });
+        }
         if (role == "Rider" && request.Status == OrderStatus.Assigned &&
             !await db.Riders.AnyAsync(rider => rider.Id == actor && rider.IsOnline && !rider.IsSuspended, ct))
             return Results.Conflict(new { error = "Go online before accepting a new delivery assignment." });

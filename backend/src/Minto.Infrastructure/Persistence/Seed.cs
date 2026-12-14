@@ -6,6 +6,7 @@ public static class Seed
 {
     public static async Task SeedAsync(MintoDbContext db)
     {
+        await SeedOperationalPermissions(db);
         await EnsureProductCategories(db);
         if (await db.Products.AnyAsync())
         {
@@ -36,6 +37,24 @@ public static class Seed
         db.Riders.Add(new RiderProfile { Id = "rider-1", Name = "Minto Rider", Phone = "9876543210", Vehicle = "Bike", KycStatus = ReviewStatus.Approved, KycReviewedAt = DateTimeOffset.UtcNow, KycReviewedBy = "development-seed" });
         await db.SaveChangesAsync();
         await SeedRiderScheduling(db);
+    }
+    private static async Task SeedOperationalPermissions(MintoDbContext db)
+    {
+        var defaults = new[]
+        {
+            ("Manager", "orders.read"), ("Manager", "orders.manage"), ("Manager", "stores.read"), ("Manager", "stores.manage"),
+            ("Manager", "catalog.read"), ("Manager", "catalog.manage"), ("Manager", "staff.read"), ("Manager", "staff.manage"),
+            ("Manager", "finance.read"), ("Manager", "finance.manage"), ("Manager", "marketing.read"), ("Manager", "marketing.manage"),
+            ("Manager", "analytics.read"), ("Manager", "access.manage"), ("Manager", "configuration.manage"),
+            ("Picker", "orders.read"), ("Picker", "orders.manage"), ("Picker", "stores.read"), ("Picker", "catalog.read"),
+            ("Picker", "staff.read"), ("Picker", "staff.manage")
+        };
+        foreach (var (role, permission) in defaults)
+        {
+            if (!await db.RolePermissionGrants.AnyAsync(x => x.Role == role && x.Permission == permission))
+                db.RolePermissionGrants.Add(new RolePermissionGrant { Role = role, Permission = permission, Enabled = true });
+        }
+        await db.SaveChangesAsync();
     }
     private static async Task EnsureProductCategories(MintoDbContext db)
     {
