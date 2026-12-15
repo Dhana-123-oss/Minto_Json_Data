@@ -10,6 +10,7 @@ import './styles/open-box-delivery.css';
 import './styles/checkout-location.css';
 import './styles/address-picker.css';
 import './styles/address-picker-overrides.css';
+import './styles/customer-workspace.css';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
