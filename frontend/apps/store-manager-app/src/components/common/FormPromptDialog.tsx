@@ -1,4 +1,3 @@
-import { X } from 'lucide-react';
 import type { FormPromptRequest } from '../../hooks/useFormPrompt';
 
 type FormPromptDialogProps = {
@@ -23,7 +22,7 @@ export function FormPromptDialog({ request, onClose, onSubmit, onChange }: FormP
             <h2>{request.title}</h2>
           </div>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
-            <X size={18} />
+            <span aria-hidden="true">×</span>
           </button>
         </div>
         <label className="manager-prompt-field">

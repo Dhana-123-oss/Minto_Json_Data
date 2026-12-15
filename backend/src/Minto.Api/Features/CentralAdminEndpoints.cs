@@ -619,4 +619,6 @@ public static class CentralAdminEndpoints
     public sealed record ReferralDecisionBody(string? Reason);
     public sealed record ReferralStatusBody(bool Active);
     public sealed record RiderOfferBody(string Title, string Detail, decimal Reward, DateTimeOffset StartsAt, DateTimeOffset EndsAt, bool IsLive = true, string? OfferType = null);
+    public sealed record ReconciliationBody(decimal ActualAmount, string ExternalReference, string? Note = null);
+    sealed record ReconciliationSource(string SourceType, string SourceId, string RelatedId, string Method, string SourceStatus, decimal ExpectedAmount, string? SourceReference, DateTimeOffset CreatedAt);
 }
