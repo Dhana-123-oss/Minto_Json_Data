@@ -89,18 +89,26 @@ public static class IdentityEndpoints
         if (account is not null)
         {
             if (!account.Active || !PasswordHashing.Verify(request.Password, account.PasswordHash)) return Results.Unauthorized();
+            if (account.Role == "Manager" && (string.IsNullOrWhiteSpace(account.StoreId) || !await db.Stores.AnyAsync(x => x.Id.ToString() == account.StoreId, http.RequestAborted)))
+                return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "This manager account must be assigned to an active store before signing in.");
             if (account.Role == "Admin" && !environment.IsDevelopment()) return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Administrator sign-in must use the configured identity provider with MFA.");
             db.LoginHistory.Add(new Domain.LoginHistory { UserId = account.Id, IpAddress = http.Connection.RemoteIpAddress?.ToString() });
             await db.SaveChangesAsync(http.RequestAborted);
             var identityToken = CreateIdentityToken(account, configuration, environment);
-            return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(identityToken), account.Id, account.Name, account.Email, account.Role));
+            return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(identityToken), account.Id, account.Name, account.Email, account.Role, account.StoreId));
         }
         var user = environment.IsDevelopment() ? DevUsers.All.FirstOrDefault(candidate => candidate.Email.Equals(email, StringComparison.OrdinalIgnoreCase) && candidate.Password == request.Password) : null;
         if (user is null) return Results.Unauthorized();
+        string? storeId = null;
+        if (user.Role == "Manager")
+        {
+            storeId = await db.Stores.OrderBy(x => x.Name).Select(x => x.Id.ToString()).FirstOrDefaultAsync(http.RequestAborted);
+            if (storeId is null) return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Create a store before using the development manager account.");
+        }
         db.LoginHistory.Add(new Domain.LoginHistory { UserId = user.Id, IpAddress = http.Connection.RemoteIpAddress?.ToString() });
         await db.SaveChangesAsync(http.RequestAborted);
-        var token = CreateToken(user, configuration, environment);
-        return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(token), user.Id, user.Name, user.Email, user.Role));
+        var token = CreateToken(user, configuration, environment, storeId);
+        return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(token), user.Id, user.Name, user.Email, user.Role, storeId));
     }
 
     private static JwtSecurityToken CreateIdentityToken(IdentityAccount account, IConfiguration configuration, IWebHostEnvironment environment)
@@ -118,10 +126,11 @@ public static class IdentityEndpoints
         var phone = new string(request.Phone.Where(char.IsDigit).ToArray());
         if (phone.Length != 10) return Results.BadRequest(new { error = "Enter a valid 10-digit mobile number." });
         var user = DevUsers.All.FirstOrDefault(x => x.Phone == phone);
+        var staff = user is null ? await db.IdentityAccounts.SingleOrDefaultAsync(x => x.Phone == phone && x.Role == "Picker" && x.Active, ct) : null;
         var customer = user is null ? await db.CustomerAccounts.SingleOrDefaultAsync(x => x.Phone == phone, ct) : null;
         var rider = user is null && customer is null ? await db.Riders.SingleOrDefaultAsync(x => x.Phone == phone, ct) : null;
-        if (user is null && customer is null && rider is null) return Results.NotFound(new { error = "No MINTO account exists for this number. Apply as a delivery partner first." });
-        var challenge = new OtpChallenge { Phone = phone, UserId = user?.Id ?? customer?.Id ?? rider!.Id, Code = "123456", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5) };
+        if (user is null && staff is null && customer is null && rider is null) return Results.NotFound(new { error = "No MINTO account exists for this number. Contact your store manager to add your mobile number." });
+        var challenge = new OtpChallenge { Phone = phone, UserId = user?.Id ?? staff?.Id ?? customer?.Id ?? rider!.Id, Code = "123456", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5) };
         db.OtpChallenges.Add(challenge); await db.SaveChangesAsync(ct);
         return Results.Ok(new { challengeId = challenge.Id, expiresAt = challenge.ExpiresAt, demoCode = challenge.Code });
     }
@@ -180,8 +189,22 @@ public static class IdentityEndpoints
         var user = DevUsers.All.SingleOrDefault(x => x.Id == challenge.UserId);
         if (user is not null)
         {
-            var token = CreateToken(user, configuration, environment);
+            string? storeId = null;
+            if (user.Role == "Manager")
+            {
+                storeId = await db.Stores.OrderBy(x => x.Name).Select(x => x.Id.ToString()).FirstOrDefaultAsync(ct);
+                if (storeId is null) return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Create a store before using the development manager account.");
+            }
+            var token = CreateToken(user, configuration, environment, storeId);
             return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(token), user.Id, user.Name, user.Email, user.Role));
+        }
+        var staff = await db.IdentityAccounts.SingleOrDefaultAsync(x => x.Id == challenge.UserId && x.Phone == challenge.Phone && x.Role == "Picker" && x.Active, ct);
+        if (staff is not null)
+        {
+            db.LoginHistory.Add(new Domain.LoginHistory { UserId = staff.Id });
+            await db.SaveChangesAsync(ct);
+            var staffToken = CreateIdentityToken(staff, configuration, environment);
+            return Results.Ok(new LoginResponse(new JwtSecurityTokenHandler().WriteToken(staffToken), staff.Id, staff.Name, staff.Email, staff.Role));
         }
         var rider = await db.Riders.FindAsync([challenge.UserId], ct);
         if (rider is null)
@@ -211,10 +234,11 @@ public static class IdentityEndpoints
         return new JwtSecurityToken("minto", "minto-api", claims, expires: DateTime.UtcNow.AddHours(8), signingCredentials: credentials);
     }
 
-    private static JwtSecurityToken CreateToken(DevUser user, IConfiguration configuration, IWebHostEnvironment environment)
+    private static JwtSecurityToken CreateToken(DevUser user, IConfiguration configuration, IWebHostEnvironment environment, string? storeId = null)
     {
         var key = RuntimeConfiguration.GetJwtSigningKey(configuration, environment);
-        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, user.Id), new Claim(ClaimTypes.Email, user.Email), new Claim(ClaimTypes.Role, user.Role), new Claim("name", user.Name) };
+        var claims = new List<Claim> { new Claim(ClaimTypes.NameIdentifier, user.Id), new Claim(ClaimTypes.Email, user.Email), new Claim(ClaimTypes.Role, user.Role), new Claim("name", user.Name) };
+        if (user.Role == "Manager" && !string.IsNullOrWhiteSpace(storeId)) claims.Add(new Claim("store_id", storeId));
         var credentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256);
         return new JwtSecurityToken("minto", "minto-api", claims, expires: DateTime.UtcNow.AddHours(8), signingCredentials: credentials);
     }
@@ -236,7 +260,7 @@ public sealed record CustomerProfileRequest(string FullName, string? Email);
 public sealed record RiderOnboardingRequest(string FullName, string Phone);
 public sealed record OtpVerifyRequest(Guid ChallengeId, string Code);
 /// <summary>Login response.</summary>
-public sealed record LoginResponse(string AccessToken, string UserId, string Name, string Email, string Role);
+public sealed record LoginResponse(string AccessToken, string UserId, string Name, string Email, string Role, string? StoreId = null);
 public sealed record AdminAuthConfig(bool Enabled, string? Authority, string? ClientId, string? RedirectUri, string? RequiredAcr);
 /// <summary>Current-user response.</summary>
 public sealed record MeResponse(string UserId, string Email, string Role, string Name);

@@ -164,6 +164,7 @@ export function App() {
                 onCreateNotification={actions.createNotification}
                 onCreateBanner={actions.createBanner}
                 onCreateCampaign={actions.createCampaign}
+                onCreateRiderOffer={actions.createRiderOffer}
                 onCreatePayout={actions.createPayout}
               />
             )}

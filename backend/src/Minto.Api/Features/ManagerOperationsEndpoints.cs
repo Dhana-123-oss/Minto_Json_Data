@@ -11,6 +11,7 @@ public static class ManagerOperationsEndpoints
     public static IEndpointRouteBuilder MapManagerOperationsEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/v1/manager").WithTags("Store Manager").RequireAuthorization();
+        g.AddEndpointFilter(ManagerStoreScopeEndpointFilter.InvokeAsync);
         g.AddEndpointFilter(new RolePermissionEndpointFilter());
         g.MapGet("/orders", Orders); g.MapGet("/handovers", Handovers); g.MapGet("/riders", Riders);
         g.MapGet("/reports", Reports); g.MapGet("/cancellations", Cancellations); g.MapGet("/sla", Sla);
@@ -32,8 +33,8 @@ public static class ManagerOperationsEndpoints
         g.MapGet("/capacity", Capacity); g.MapPut("/capacity", SetCapacity); g.MapGet("/audit", Audit);
         return app;
     }
-    static bool Allowed(ClaimsPrincipal u) => u.IsInRole("Manager") || u.IsInRole("Admin");
-    static bool CanManageStore(ClaimsPrincipal u, string? storeId) => Allowed(u) && (u.IsInRole("Admin") || string.IsNullOrWhiteSpace(u.FindFirstValue("store_id")) || u.FindFirstValue("store_id") == storeId);
+    static bool Allowed(ClaimsPrincipal u) => u.IsInRole("Manager") && !string.IsNullOrWhiteSpace(u.FindFirstValue("store_id"));
+    static bool CanManageStore(ClaimsPrincipal u, string? storeId) => Allowed(u) && !string.IsNullOrWhiteSpace(storeId) && string.Equals(u.FindFirstValue("store_id"), storeId, StringComparison.OrdinalIgnoreCase);
     static string Actor(ClaimsPrincipal u) => u.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
     static IQueryable<Order> ByStore(MintoDbContext db, string? storeId) => string.IsNullOrWhiteSpace(storeId) ? db.Orders : db.Orders.Where(x => x.StoreId == storeId);
 
@@ -48,7 +49,7 @@ public static class ManagerOperationsEndpoints
     static async Task<IResult> Handovers(string? storeId, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
     {
         if (!Allowed(user)) return Results.Forbid();
-        var orders = await ByStore(db, storeId).Where(o => o.Status == OrderStatus.ReadyForPickup || o.Status == OrderStatus.Accepted || o.Status == OrderStatus.OutForDelivery).OrderByDescending(o => o.CreatedAt).Take(250).ToListAsync(ct);
+        var orders = await ByStore(db, storeId).Where(o => o.Status == OrderStatus.ReadyForPickup || o.Status == OrderStatus.Accepted || o.Status == OrderStatus.ArrivedAtStore || o.Status == OrderStatus.OutForDelivery).OrderByDescending(o => o.CreatedAt).Take(250).ToListAsync(ct);
         var ids = orders.Select(o => o.Id).ToArray(); var rows = await db.Handovers.Where(h => ids.Contains(h.OrderId)).ToDictionaryAsync(h => h.OrderId, ct);
         return Results.Ok(orders.Select(o => new { id = o.Id, orderId = o.Id, pickerId = rows.GetValueOrDefault(o.Id)?.PickerId ?? o.PickerId, riderId = rows.GetValueOrDefault(o.Id)?.RiderId ?? o.RiderId, handedOverAt = rows.GetValueOrDefault(o.Id)?.HandedOverAt, status = o.Status.ToString(), handoverComplete = rows.ContainsKey(o.Id) }));
     }
@@ -81,9 +82,9 @@ public static class ManagerOperationsEndpoints
         db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = body.Passed ? "Packing supervision passed" : "Packing supervision flagged", Resource = $"Order:{id};Store:{order.StoreId};Note:{body.Note?.Trim()}" });
         await db.SaveChangesAsync(ct); return Results.Ok(new { order.Id, passed = body.Passed, body.Note, reviewedAt = DateTimeOffset.UtcNow });
     }
-    static async Task<IResult> Riders(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => !Allowed(user) ? Results.Forbid() : Results.Ok(await db.Riders.OrderBy(x => x.Name).ToListAsync(ct));
+    static async Task<IResult> Riders(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => !Allowed(user) ? Results.Forbid() : Results.Ok(await db.Riders.Where(x => x.StoreId == user.FindFirstValue("store_id")).OrderBy(x => x.Name).ToListAsync(ct));
     static async Task<IResult> AssignRiderStore(string id, RiderStoreBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!Allowed(user)) return Results.Forbid(); if (body.StoreId is not null && !await db.Stores.AnyAsync(x => x.Id.ToString() == body.StoreId, ct)) return Results.BadRequest(new { error = "Select a valid store." }); var rider = await db.Riders.FindAsync([id], ct); if (rider is null) return Results.NotFound(); rider.StoreId = body.StoreId; rider.AssignmentVersion++; db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Delivery partner store assignment updated", Resource = $"Rider:{id};Store:{body.StoreId ?? "Unassigned"}" }); await db.SaveChangesAsync(ct); return Results.Ok(rider); }
-    static async Task<IResult> Staff(string? storeId, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => !CanManageStore(user, storeId) ? Results.Forbid() : Results.Ok(await db.StaffMembers.Where(x => storeId == null || x.StoreId == storeId).OrderBy(x => x.Name).Select(x => new { x.Id, staffId = x.UserId, x.Name, x.Email, x.Role, x.StoreId, x.Active, x.CreatedAt, accountActive = db.IdentityAccounts.Where(a => a.Id == x.UserId).Select(a => (bool?)a.Active).FirstOrDefault() ?? x.Active }).ToListAsync(ct));
+    static async Task<IResult> Staff(string? storeId, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => !CanManageStore(user, storeId) ? Results.Forbid() : Results.Ok(await db.StaffMembers.Where(x => storeId == null || x.StoreId == storeId).OrderBy(x => x.Name).Select(x => new { x.Id, staffId = x.UserId, x.Name, x.Email, x.Role, x.StoreId, x.Active, x.CreatedAt, accountActive = db.IdentityAccounts.Where(a => a.Id == x.UserId).Select(a => (bool?)a.Active).FirstOrDefault() ?? x.Active, phone = db.IdentityAccounts.Where(a => a.Id == x.UserId).Select(a => a.Phone).FirstOrDefault() }).ToListAsync(ct));
     static async Task<IResult> StaffDirectory(string? storeId, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => !CanManageStore(user, storeId) ? Results.Forbid() : Results.Ok(await db.IdentityAccounts.Where(x => x.Role != "Manager" && (storeId == null || x.StoreId == storeId)).OrderBy(x => x.Name).Select(x => new { staffId = x.Id, name = x.Name, email = x.Email, accountRole = x.Role, assigned = x.Active }).ToListAsync(ct));
     static async Task<IResult> Batches(string? storeId, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => !Allowed(user) ? Results.Forbid() : string.IsNullOrWhiteSpace(storeId) ? Results.Ok(Array.Empty<object>()) : Results.Ok(await db.InventoryBatches.Where(x => x.StoreId == storeId).Join(db.Products, b => b.ProductId, p => p.Id, (b,p) => new { b.Id, b.ProductId, ProductName = p.Name, b.StoreId, b.Quantity, b.ReorderAt, b.ExpiryDate }).OrderBy(x => x.ExpiryDate).ToListAsync(ct));
     static async Task<IResult> CreateBatch(BatchBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
@@ -203,10 +204,13 @@ public static class ManagerOperationsEndpoints
     {
         if (!CanManageStore(user, body.StoreId)) return Results.Forbid();
         var name = body.Name?.Trim(); var email = body.Email?.Trim().ToLowerInvariant(); var role = body.Role?.Trim();
-        if (string.IsNullOrWhiteSpace(name) || name.Length is < 2 or > 100 || !System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email || !StaffRoles.Contains(role) || string.IsNullOrWhiteSpace(body.StoreId) || !await db.Stores.AnyAsync(x => x.Id.ToString() == body.StoreId, ct) || string.IsNullOrWhiteSpace(body.Password) || body.Password.Length < 12)
-            return Results.BadRequest(new { error = "Enter a valid name, work email, role, store, and password of at least 12 characters." });
+        var phone = NormalizeStaffPhone(body.Phone);
+        if (string.IsNullOrWhiteSpace(name) || name.Length is < 2 or > 100 || !System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email || !StaffRoles.Contains(role) || string.IsNullOrWhiteSpace(body.StoreId) || !await db.Stores.AnyAsync(x => x.Id.ToString() == body.StoreId, ct) || string.IsNullOrWhiteSpace(body.Password) || body.Password.Length < 12 || (role == "Picker" && phone is null))
+            return Results.BadRequest(new { error = "Enter a valid name, work email, role, store, picker mobile number, and password of at least 12 characters." });
         if (await db.IdentityAccounts.AnyAsync(x => x.Email == email, ct)) return Results.Conflict(new { error = "An account with this email already exists." });
-        var account = new IdentityAccount { Name = name, Email = email!, PasswordHash = PasswordHashing.Hash(body.Password), Role = role!, StoreId = body.StoreId };
+        if (phone is not null && await db.IdentityAccounts.AnyAsync(x => x.Phone == phone, ct)) return Results.Conflict(new { error = "That mobile number is already assigned to an account." });
+        if (phone is not null && (phone == "9876543211" || await db.CustomerAccounts.AnyAsync(x => x.Phone == phone, ct) || await db.Riders.AnyAsync(x => x.Phone == phone, ct))) return Results.Conflict(new { error = "That mobile number is already used by another MINTO account." });
+        var account = new IdentityAccount { Name = name, Email = email!, PasswordHash = PasswordHashing.Hash(body.Password), Role = role!, Phone = phone, StoreId = body.StoreId };
         var staff = new StaffMember { UserId = account.Id, Name = account.Name, Email = account.Email, Role = account.Role, StoreId = body.StoreId };
         db.IdentityAccounts.Add(account); db.StaffMembers.Add(staff); db.StaffAssignments.Add(new StaffAssignment { StaffId = account.Id, Role = account.Role, StoreId = body.StoreId });
         db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Staff account created", Resource = $"Staff:{account.Id};Store:{body.StoreId};Role:{account.Role};Email:{account.Email}" });
@@ -217,10 +221,13 @@ public static class ManagerOperationsEndpoints
         if (!Allowed(user)) return Results.Forbid(); var staff = await db.StaffMembers.SingleOrDefaultAsync(x => x.Id == id, ct); if (staff is null) return Results.NotFound(); if (!CanManageStore(user, staff.StoreId)) return Results.Forbid();
         var account = await db.IdentityAccounts.SingleOrDefaultAsync(x => x.Id == staff.UserId, ct); if (account is null) return Results.Conflict(new { error = "This employee has no managed login account." });
         var email = body.Email?.Trim().ToLowerInvariant(); var name = body.Name?.Trim(); var role = body.Role?.Trim();
-        if (string.IsNullOrWhiteSpace(name) || name.Length is < 2 or > 100 || !System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email || !StaffRoles.Contains(role)) return Results.BadRequest(new { error = "Enter a valid name, work email, and staff role." });
+        var phone = NormalizeStaffPhone(body.Phone) ?? account.Phone;
+        if (string.IsNullOrWhiteSpace(name) || name.Length is < 2 or > 100 || !System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email || !StaffRoles.Contains(role) || (role == "Picker" && phone is null)) return Results.BadRequest(new { error = "Enter a valid name, work email, staff role, and picker mobile number." });
         if (await db.IdentityAccounts.AnyAsync(x => x.Id != account.Id && x.Email == email, ct)) return Results.Conflict(new { error = "An account with this email already exists." });
+        if (phone is not null && await db.IdentityAccounts.AnyAsync(x => x.Id != account.Id && x.Phone == phone, ct)) return Results.Conflict(new { error = "That mobile number is already assigned to an account." });
+        if (phone is not null && (phone == "9876543211" || await db.CustomerAccounts.AnyAsync(x => x.Phone == phone, ct) || await db.Riders.AnyAsync(x => x.Phone == phone, ct))) return Results.Conflict(new { error = "That mobile number is already used by another MINTO account." });
         if (!string.IsNullOrWhiteSpace(body.Password) && body.Password.Length < 12) return Results.BadRequest(new { error = "A replacement password must be at least 12 characters." });
-        account.Name = staff.Name = name; account.Email = staff.Email = email!; account.Role = staff.Role = role!; account.UpdatedAt = DateTimeOffset.UtcNow; account.Active = staff.Active = body.Active ?? account.Active;
+        account.Name = staff.Name = name; account.Email = staff.Email = email!; account.Role = staff.Role = role!; account.Phone = phone; account.UpdatedAt = DateTimeOffset.UtcNow; account.Active = staff.Active = body.Active ?? account.Active;
         if (!string.IsNullOrWhiteSpace(body.Password)) account.PasswordHash = PasswordHashing.Hash(body.Password);
         var assignment = await db.StaffAssignments.SingleOrDefaultAsync(x => x.StaffId == account.Id && x.StoreId == staff.StoreId, ct); if (assignment is not null) { assignment.Role = role!; assignment.Active = account.Active; }
         db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Staff account updated", Resource = $"Staff:{account.Id};Store:{staff.StoreId};Active:{account.Active};Role:{account.Role}" });
@@ -256,7 +263,8 @@ public static class ManagerOperationsEndpoints
     public sealed record PriceBody(string StoreId, decimal Price, string Reason);
     public sealed record CapacityBody(string StoreId, int Capacity);
     public sealed record StaffBody(string StaffId, string Role, string StoreId);
-    public sealed record StaffAccountBody(string? Name, string? Email, string? Role, string? StoreId, string? Password, bool? Active = null);
+    static string? NormalizeStaffPhone(string? input) { var digits = new string((input ?? string.Empty).Where(char.IsDigit).ToArray()); if (digits.Length == 12 && digits.StartsWith("91")) digits = digits[2..]; return digits.Length == 10 ? digits : null; }
+    public sealed record StaffAccountBody(string? Name, string? Email, string? Role, string? StoreId, string? Password, bool? Active = null, string? Phone = null);
     public sealed record ShiftBody(string Role, DateTimeOffset StartsAt, DateTimeOffset EndsAt);
     public sealed record StockAdjustmentBody(string StoreId, int Available, string Reason);
     public sealed record CancelBody(string StoreId, string Reason);

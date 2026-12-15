@@ -1,4 +1,4 @@
-export type ManagerSession={accessToken:string;userId:string;name:string;email?:string;role:string};
+export type ManagerSession={accessToken:string;userId:string;name:string;email?:string;role:string;storeId?:string};
 export type Store={id:string;name:string;address:string;latitude:number;longitude:number;opensAt:string;closesAt:string;isOpen:boolean;deliveryRadiusKm:number};
 export type Product={id:string;name:string;category:string;price:number;isActive:boolean;available:number;reserved:number;shelf?:string|null;rack?:string|null};
 export type Supplier={id:string;name:string;contact?:string;active:boolean};

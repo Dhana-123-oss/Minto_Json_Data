@@ -14,6 +14,10 @@ public static class CentralAdminEndpoints
         app.MapStripeWebhook();
         var g = app.MapGroup("/api/v1/admin/central").WithTags("Central Admin").RequireAuthorization("Admin");
         g.MapGet("/campaigns", ListCampaigns);
+        g.MapGet("/rider-offers", async (MintoDbContext db, CancellationToken ct) => Results.Ok(await db.RiderOffers.OrderByDescending(x => x.StartsAt).ToListAsync(ct)));
+        g.MapPost("/rider-offers", SaveRiderOffer);
+        g.MapPut("/rider-offers/{id:guid}", UpdateRiderOffer);
+        g.MapDelete("/rider-offers/{id:guid}", DeleteRiderOffer);
         g.MapGet("/permission-catalog", () => Results.Ok(PermissionCatalog));
         g.MapGet("/cities", async (MintoDbContext db, CancellationToken ct) => Results.Ok(await db.Cities.OrderBy(x => x.Name).ToListAsync(ct)));
         g.MapPost("/cities", SaveCity);
@@ -34,6 +38,8 @@ public static class CentralAdminEndpoints
         g.MapGet("/payout-accounts", async (MintoDbContext db, CancellationToken ct) => Results.Ok(await db.StripeConnectedAccounts.OrderBy(x => x.PayeeType).ThenBy(x => x.PayeeId).ToListAsync(ct)));
         g.MapPost("/payout-accounts/onboard", StartPayoutAccountOnboarding);
         g.MapGet("/payments", async (MintoDbContext db, CancellationToken ct) => Results.Ok(await db.Payments.OrderByDescending(x => x.Id).Take(500).ToListAsync(ct)));
+        g.MapGet("/reconciliation", ReconciliationReport);
+        g.MapPost("/reconciliation/{sourceType}/{sourceId}", ReconcileFinancialRecord);
         g.MapPost("/payments/{orderId:guid}/link-stripe-session", LinkStripeSession);
         g.MapPost("/payouts", CreatePayout);
         g.MapPost("/payouts/{id:guid}/execute", ExecutePayout);
@@ -383,6 +389,39 @@ public static class CentralAdminEndpoints
         var item = await db.StoreProductPrices.FindAsync([productId, storeId], ct); if (item is null) return Results.NotFound();
         db.StoreProductPrices.Remove(item); db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Store price override removed", Resource = $"Product:{productId};Store:{storeId};Fallback:Global" }); await db.SaveChangesAsync(ct); return Results.NoContent();
     }
+    static async Task<IResult> ReconciliationReport(DateTimeOffset? from, DateTimeOffset? to, MintoDbContext db, CancellationToken ct)
+    {
+        var start = from ?? DateTimeOffset.UtcNow.AddDays(-366); var end = to ?? DateTimeOffset.UtcNow;
+        if (end <= start || end - start > TimeSpan.FromDays(366)) return Results.BadRequest(new { error = "Choose a valid date range up to 366 days." });
+        var rows = new List<ReconciliationSource>();
+        rows.AddRange(await (from payment in db.Payments join order in db.Orders on payment.OrderId equals order.Id where payment.Status == "Succeeded" && order.CreatedAt >= start && order.CreatedAt < end select new ReconciliationSource("Payment", payment.Id.ToString(), order.Id.ToString(), payment.Method, payment.Status, payment.Amount, payment.Reference, order.CreatedAt)).ToListAsync(ct));
+        rows.AddRange(await (from refund in db.Refunds join order in db.Orders on refund.OrderId equals order.Id where refund.Status == ReviewStatus.Approved && refund.ProviderStatus == "succeeded" && refund.CreatedAt >= start && refund.CreatedAt < end select new ReconciliationSource("Refund", refund.Id.ToString(), order.Id.ToString(), "Refund", refund.ProviderStatus ?? "Succeeded", refund.Amount, refund.ProviderRefundId, refund.CreatedAt)).ToListAsync(ct));
+        rows.AddRange(await db.CashSettlements.Where(x => x.SettledAt != null && x.SettledAt >= start && x.SettledAt < end).Select(x => new ReconciliationSource("Settlement", x.Id.ToString(), x.RiderId, "Cash", "Settled", x.CollectedAmount, null, x.SettledAt!.Value)).ToListAsync(ct));
+        rows.AddRange(await db.AdminPayouts.Where(x => x.ProviderReference != null && x.ConfirmedAt != null && x.ConfirmedAt >= start && x.ConfirmedAt < end).Select(x => new ReconciliationSource("Payout", x.Id.ToString(), x.RecipientId ?? x.PayeeId, x.PayeeType, x.Status, x.Amount, x.ProviderReference, x.ConfirmedAt!.Value)).ToListAsync(ct));
+        var reconciliations = await db.FinancialReconciliations.AsNoTracking().ToListAsync(ct);
+        var lookup = reconciliations.ToDictionary(x => (x.SourceType, x.SourceId));
+        var result = rows.Select(row => new { row.SourceType, row.SourceId, row.RelatedId, row.Method, row.SourceStatus, row.ExpectedAmount, row.SourceReference, row.CreatedAt, Reconciliation = lookup.GetValueOrDefault((row.SourceType, row.SourceId)) }).OrderByDescending(x => x.CreatedAt).ToList();
+        return Results.Ok(new { from = start, to = end, totals = new { records = result.Count, payments = result.Count(x => x.SourceType == "Payment"), refunds = result.Count(x => x.SourceType == "Refund"), settlements = result.Count(x => x.SourceType == "Settlement"), payouts = result.Count(x => x.SourceType == "Payout"), matched = result.Count(x => x.Reconciliation?.Status == "Matched"), exceptions = result.Count(x => x.Reconciliation?.Status == "Exception"), unreconciled = result.Count(x => x.Reconciliation is null) }, records = result });
+    }
+    static async Task<IResult> ReconcileFinancialRecord(string sourceType, string sourceId, ReconciliationBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (body.ActualAmount < 0 || string.IsNullOrWhiteSpace(body.ExternalReference) || body.ExternalReference.Trim().Length > 200 || (body.Note?.Length ?? 0) > 1000) return Results.BadRequest(new { error = "Provide a non-negative actual amount, an external reference, and a note up to 1,000 characters." });
+        var key = sourceType.ToLowerInvariant(); var validId = Guid.TryParse(sourceId, out var id);
+        decimal? expected = !validId ? null : key switch
+        {
+            "payment" => await db.Payments.Where(x => x.Id == id && x.Status == "Succeeded").Select(x => (decimal?)x.Amount).SingleOrDefaultAsync(ct),
+            "refund" => await db.Refunds.Where(x => x.Id == id && x.Status == ReviewStatus.Approved && x.ProviderStatus == "succeeded").Select(x => (decimal?)x.Amount).SingleOrDefaultAsync(ct),
+            "settlement" => await db.CashSettlements.Where(x => x.Id == id && x.SettledAt != null).Select(x => (decimal?)x.CollectedAmount).SingleOrDefaultAsync(ct),
+            "payout" => await db.AdminPayouts.Where(x => x.Id == id && x.ProviderReference != null).Select(x => (decimal?)x.Amount).SingleOrDefaultAsync(ct),
+            _ => null
+        };
+        if (expected is null) return Results.NotFound(new { error = "The completed source transaction was not found." });
+        var normalizedType = char.ToUpperInvariant(key[0]) + key[1..];
+        var item = await db.FinancialReconciliations.SingleOrDefaultAsync(x => x.SourceType == normalizedType && x.SourceId == sourceId, ct);
+        if (item is null) { item = new FinancialReconciliation { SourceType = normalizedType, SourceId = sourceId, ExpectedAmount = expected.Value, ActualAmount = body.ActualAmount, ExternalReference = body.ExternalReference.Trim(), Status = expected.Value == body.ActualAmount ? "Matched" : "Exception", Note = body.Note?.Trim(), ReconciledBy = Actor(user) }; db.FinancialReconciliations.Add(item); }
+        else { item.ExpectedAmount = expected.Value; item.ActualAmount = body.ActualAmount; item.ExternalReference = body.ExternalReference.Trim(); item.Status = expected.Value == body.ActualAmount ? "Matched" : "Exception"; item.Note = body.Note?.Trim(); item.ReconciledBy = Actor(user); item.ReconciledAt = DateTimeOffset.UtcNow; }
+        db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = $"Financial record reconciled: {item.Status}", Resource = $"{normalizedType}:{sourceId};Expected:{expected};Actual:{body.ActualAmount};Reference:{item.ExternalReference}" }); await db.SaveChangesAsync(ct); return Results.Ok(item);
+    }
     static async Task<IResult> AdminAnalytics(DateTimeOffset? from, DateTimeOffset? to, string? storeId, MintoDbContext db, CancellationToken ct)
     {
         var start = from ?? DateTimeOffset.UtcNow.AddDays(-30); var end = to ?? DateTimeOffset.UtcNow;
@@ -547,6 +586,26 @@ public static class CentralAdminEndpoints
         await db.SaveChangesAsync(ct); return Results.Ok(referral);
     }
     static bool IsHttpsUrl(string? value) => Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo);
+    static bool ValidRiderOffer(RiderOfferBody body) => !string.IsNullOrWhiteSpace(body.Title) && body.Title.Trim().Length <= 160 && !string.IsNullOrWhiteSpace(body.Detail) && body.Detail.Trim().Length <= 2000 && body.Reward >= 0 && body.EndsAt > body.StartsAt && (body.OfferType is null || body.OfferType.Trim().Length <= 80);
+    static async Task<IResult> SaveRiderOffer(RiderOfferBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!ValidRiderOffer(body)) return Results.BadRequest(new { error = "Enter a title, details, non-negative reward, and a valid date range." });
+        var item = new RiderOffer { Title = body.Title.Trim(), Detail = body.Detail.Trim(), Reward = body.Reward, StartsAt = body.StartsAt, EndsAt = body.EndsAt, IsLive = body.IsLive, OfferType = body.OfferType?.Trim() };
+        db.RiderOffers.Add(item); db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Rider incentive offer created", Resource = $"RiderOffer:{item.Id};Reward:{item.Reward}" }); await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/v1/admin/central/rider-offers/{item.Id}", item);
+    }
+    static async Task<IResult> UpdateRiderOffer(Guid id, RiderOfferBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var item = await db.RiderOffers.FindAsync([id], ct); if (item is null) return Results.NotFound();
+        if (!ValidRiderOffer(body)) return Results.BadRequest(new { error = "Enter a title, details, non-negative reward, and a valid date range." });
+        item.Title = body.Title.Trim(); item.Detail = body.Detail.Trim(); item.Reward = body.Reward; item.StartsAt = body.StartsAt; item.EndsAt = body.EndsAt; item.IsLive = body.IsLive; item.OfferType = body.OfferType?.Trim();
+        db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Rider incentive offer updated", Resource = $"RiderOffer:{id};Live:{item.IsLive}" }); await db.SaveChangesAsync(ct); return Results.Ok(item);
+    }
+    static async Task<IResult> DeleteRiderOffer(Guid id, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var item = await db.RiderOffers.FindAsync([id], ct); if (item is null) return Results.NotFound();
+        item.IsLive = false; db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Rider incentive offer withdrawn", Resource = $"RiderOffer:{id}" }); await db.SaveChangesAsync(ct); return Results.NoContent();
+    }
     static bool ValidBanner(BannerBody b) => !string.IsNullOrWhiteSpace(b.Title) && b.Title.Length <= 120 && IsHttpsUrl(b.ImageUrl) && (b.Placement is "home" or "category" or "campaign") && b.EndsAt > b.StartsAt && (b.TargetUrl is null || b.TargetUrl.StartsWith('/') || IsHttpsUrl(b.TargetUrl)) && (b.AltText?.Length ?? 0) <= 300;
     static string? NormalizeTarget(string? target) => string.IsNullOrWhiteSpace(target) ? null : target.Trim();
     static string Actor(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
@@ -559,4 +618,5 @@ public static class CentralAdminEndpoints
     public sealed record WalletAdjustmentBody(Guid RequestId, decimal Amount, string? Reason);
     public sealed record ReferralDecisionBody(string? Reason);
     public sealed record ReferralStatusBody(bool Active);
+    public sealed record RiderOfferBody(string Title, string Detail, decimal Reward, DateTimeOffset StartsAt, DateTimeOffset EndsAt, bool IsLive = true, string? OfferType = null);
 }

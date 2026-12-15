@@ -20,6 +20,7 @@ type Props = RiderWorkspaceData & {
   onAdvanceOrder: () => void;
   onRejectAssignment: (order: RiderOrder) => void;
   onConfirmPickup: () => void;
+  onConfirmStoreArrival: () => void;
   onAllocateDevelopmentOrder: (code: string) => void;
   onQrScan: (value: string) => void;
   onReportIssue: (event: FormEvent) => void;
@@ -71,7 +72,7 @@ export function RiderDashboard(props: Props) {
       <RiderPageHeader tab={tab} loading={loading} busy={busy} onRefresh={() => void load()} />
       {error && <div className="alert" role="alert">{error}</div>}{notice && <div className="notice" role="status">✓ {notice}</div>}{locationError && <div className="alert" role="alert">{locationError}</div>}
       <RiderOverviewStats orders={orders} overview={overview} online={online} />
-        {tab === 'deliveries' && <DeliveriesPage {...props} setSelectedId={changeOrder} pickupCode={pickupCode} deliveryOtp={deliveryOtp} setPickupCode={setPickupCode} setDeliveryOtp={setDeliveryOtp} onScan={setScanMode} onAcceptAssignment={props.onAcceptOrder} onStartDelivery={onStartDelivery} onReject={onRejectAssignment} onConfirmPickup={onConfirmPickup} onFinishDelivery={onAdvanceOrder} onShareLocation={shareLocation} sharingLocation={sharingLocation} onFailDelivery={props.onFailDelivery} onStartReturn={props.onStartReturn} onConfirmReturn={props.onConfirmReturn} onManageAvailability={() => setTab('availability')} />}
+        {tab === 'deliveries' && <DeliveriesPage {...props} setSelectedId={changeOrder} pickupCode={pickupCode} deliveryOtp={deliveryOtp} setPickupCode={setPickupCode} setDeliveryOtp={setDeliveryOtp} onScan={setScanMode} onAcceptAssignment={props.onAcceptOrder} onStartDelivery={onStartDelivery} onReject={onRejectAssignment} onConfirmPickup={onConfirmPickup} onConfirmStoreArrival={props.onConfirmStoreArrival} onFinishDelivery={onAdvanceOrder} onShareLocation={shareLocation} sharingLocation={sharingLocation} onFailDelivery={props.onFailDelivery} onStartReturn={props.onStartReturn} onConfirmReturn={props.onConfirmReturn} onManageAvailability={() => setTab('availability')} />}
       {tab === 'availability' && <AvailabilityPage overview={overview} online={online} busy={busy} onToggle={onToggleAvailability} />}
       {tab === 'earnings' && <EarningsPage overview={overview} />}
       {tab === 'incentives' && <IncentivesPage />}

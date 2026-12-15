@@ -39,7 +39,7 @@ export function getPanelActions(section: string, row: Row): PanelAction[] {
     case 'riderSupport':
       return String(row.status).toLowerCase() === 'resolved' ? [] : [['resolve rider issue', 'Resolve & reply']];
     case 'complaints':
-      return String(row.status).toLowerCase().includes('resolv') ? [] : [['resolve', 'Resolve'], ['refund', 'Refund']];
+      return String(row.status).toLowerCase().includes('resolv') || String(row.status).toLowerCase().includes('reject') ? [] : [['mark complaint in progress', 'Investigate'], ['resolve', 'Resolve'], ['refund', 'Refund']];
     case 'refunds':
       return row.status === 'Pending' || row.providerStatus === 'failed' || row.providerStatus === 'canceled'
         ? [['approve refund', row.providerRefundId ? 'Retry Stripe refund' : 'Approve & issue Stripe refund'],
@@ -65,6 +65,8 @@ export function getPanelActions(section: string, row: Row): PanelAction[] {
       return [['set sku', 'Set SKU']];
     case 'campaigns':
       return [['edit campaign', 'Edit campaign'], ['toggle campaign', row.isActive ? 'Pause' : 'Activate'], ['delete campaign', 'Delete']];
+    case 'riderOffers':
+      return [['edit rider offer', 'Edit offer'], ['toggle rider offer', row.isLive ? 'Pause' : 'Activate'], ['delete rider offer', 'Withdraw']];
     case 'access':
       return row.source === 'Role grant' ? [['manage permission', row.enabled ? 'Disable' : 'Enable']] : [];
     case 'payouts':
@@ -74,6 +76,8 @@ export function getPanelActions(section: string, row: Row): PanelAction[] {
         : [];
     case 'payments':
       return row.method === 'Stripe' && row.reference ? [] : [['link Stripe session', 'Verify Stripe checkout']];
+    case 'reconciliation':
+      return [['reconcile financial record', row.reconciliation ? 'Update reconciliation' : 'Reconcile']];
     case 'orders':
       if (String(row.status).toLowerCase() === 'placed') return [['order:Picking', 'Start picking'], ['order:Cancelled', 'Cancel']];
       return String(row.status).toLowerCase() === 'readyforpickup' ? [['order:OutForDelivery', 'Dispatch']] : [];

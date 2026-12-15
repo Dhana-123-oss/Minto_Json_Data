@@ -124,6 +124,10 @@ export function usePickerActions({
     await run(() => api(`/operations/picker/orders/${id}/claim`, {}), 'Order assigned to your picking queue.');
   }
 
+  async function rejectOrder(id: string, reason: string) {
+    await run(() => api(`/operations/picker/orders/${id}/reject`, { reason }), 'Order declined and returned to the store queue.');
+  }
+
   async function reportOutOfStock(item: PickerItem, missingQuantity: number, note: string) {
     if (!selected) return;
     await run(
@@ -148,7 +152,7 @@ export function usePickerActions({
 
   return {
     busy, notice, setNotice, issue, setIssue, toggleShift, advance, verifyItem,
-    saveQuality, savePackages, recordHandover, claimOrder, reportOutOfStock,
+    saveQuality, savePackages, recordHandover, claimOrder, rejectOrder, reportOutOfStock,
     suggestReplacement, reportIssue,
   };
 }

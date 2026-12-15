@@ -19,6 +19,7 @@ public static class RiderEndpoints
         group.MapListRiderQueue();
         group.MapTransitionOperation();
         group.MapGet("/history", RiderHistory).WithName("RiderDeliveryHistory");
+        group.MapPost("/orders/{id:guid}/arrival-confirmation", ConfirmStoreArrival).WithName("ConfirmRiderStoreArrival").Produces(200).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
         group.MapPost("/orders/{id:guid}/return-confirmation", ConfirmReturnAtStore).WithName("ConfirmRiderReturn");
         group.MapPost("/allocate", AllocateFromStoreQr).WithName("AllocateRiderFromStoreQr").Produces(200).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
         group.MapPost("/development-allocate", AllocateDevelopmentOrder).WithName("DevelopmentAllocateRiderOrder").Produces(200).ProducesProblem(400).ProducesProblem(403).ProducesProblem(409);
@@ -63,6 +64,25 @@ public static class RiderEndpoints
         return radius * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
     }
 
+    private static async Task<IResult> ConfirmStoreArrival(Guid id, StoreArrivalBody body, ClaimsPrincipal user, MintoDbContext db, IMediator mediator, CancellationToken ct)
+    {
+        var actor = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(actor)) return Results.Forbid();
+        if (body.Latitude is < -90 or > 90 || body.Longitude is < -180 or > 180) return Results.BadRequest(new { error = "Share a valid current location to confirm store arrival." });
+        var order = await db.Orders.SingleOrDefaultAsync(item => item.Id == id, ct);
+        if (order is null) return Results.NotFound();
+        if (order.RiderId != actor) return Results.Forbid();
+        if (order.Status != OrderStatus.Accepted) return Results.Conflict(new { error = "Accept the delivery before confirming arrival at its pickup store." });
+        if (!Guid.TryParse(order.StoreId, out var storeId)) return Results.Conflict(new { error = "This order has no valid pickup store." });
+        var store = await db.Stores.FindAsync([storeId], ct);
+        if (store is null) return Results.Conflict(new { error = "The pickup store could not be found." });
+        var distanceKm = DistanceKm((double)store.Latitude, (double)store.Longitude, (double)body.Latitude, (double)body.Longitude);
+        if (distanceKm > 0.5) return Results.Conflict(new { error = "Move within 500 metres of the pickup store before confirming arrival." });
+        var note = $"Rider confirmed store arrival at {body.Latitude:F6},{body.Longitude:F6}; {distanceKm * 1000:F0}m from store.";
+        var arrived = await mediator.Send(new TransitionOrderCommand(id, OrderStatus.ArrivedAtStore, actor, null, note), ct);
+        return Results.Ok(Minto.Api.Commerce.Orders.OrderResponse.From(arrived) with { PickupCode = null });
+    }
+
     private static async Task<IResult> AllocateDevelopmentOrder(DevelopmentAllocateBody body, ClaimsPrincipal user, MintoDbContext db, IMediator mediator, Microsoft.AspNetCore.Hosting.IWebHostEnvironment environment, CancellationToken ct)
     {
         if (!environment.IsDevelopment()) return Results.NotFound();
@@ -72,7 +92,7 @@ public static class RiderEndpoints
         if (rider is null || rider.KycStatus != ReviewStatus.Approved || rider.IsSuspended || !rider.IsOnline)
             return Results.Conflict(new { error = "An online, KYC approved rider profile is required to receive an order." });
         if (await db.Orders.AnyAsync(order => order.RiderId == actor &&
-            (order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted || order.Status == OrderStatus.OutForDelivery || order.Status == OrderStatus.FailedDelivery || order.Status == OrderStatus.ReturningToStore), ct))
+            (order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted || order.Status == OrderStatus.ArrivedAtStore || order.Status == OrderStatus.OutForDelivery || order.Status == OrderStatus.FailedDelivery || order.Status == OrderStatus.ReturningToStore), ct))
             return Results.Conflict(new { error = "Finish your current delivery before requesting another order." });
 
         var readyOrders = await db.Orders.Include(item => item.Lines)
@@ -103,7 +123,7 @@ public static class RiderEndpoints
         var order = await db.Orders.SingleOrDefaultAsync(item => item.Id == id, ct);
         if (order is null) return Results.NotFound();
         if (order.RiderId != actor) return Results.Forbid();
-        if (order.Status != OrderStatus.Accepted) return Results.Conflict(new { error = "Only an accepted delivery can be collected from the store." });
+        if (order.Status != OrderStatus.ArrivedAtStore) return Results.Conflict(new { error = "Confirm arrival at the pickup store before verifying the package." });
         if (order.PickupCode != body.PickupCode) return Results.Conflict(new { error = "This pickup code does not match the assigned order. Check the package label." });
 
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
@@ -134,7 +154,7 @@ public static class RiderEndpoints
         if (rider is null || rider.KycStatus != ReviewStatus.Approved || rider.IsSuspended || !rider.IsOnline)
             return Results.Conflict(new { error = "An online, KYC approved rider profile is required to receive an order." });
         if (await db.Orders.AnyAsync(order => order.RiderId == actor &&
-            (order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted || order.Status == OrderStatus.OutForDelivery || order.Status == OrderStatus.FailedDelivery || order.Status == OrderStatus.ReturningToStore), ct))
+            (order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted || order.Status == OrderStatus.ArrivedAtStore || order.Status == OrderStatus.OutForDelivery || order.Status == OrderStatus.FailedDelivery || order.Status == OrderStatus.ReturningToStore), ct))
             return Results.Conflict(new { error = "Finish your current delivery before scanning for another order." });
 
         var hash = StoreAllocationQrEndpoints.Hash(body.Token!);
@@ -195,6 +215,7 @@ public static class RiderEndpoints
 }
 
 public sealed record RiderRejectBody(string? Reason);
+public sealed record StoreArrivalBody(decimal Latitude, decimal Longitude);
 public sealed record StoreAllocationBody(string? StoreId, string? Token);
 public sealed record DevelopmentAllocateBody(string? Code);
 public sealed record PickupQrBody(string? PickupCode);

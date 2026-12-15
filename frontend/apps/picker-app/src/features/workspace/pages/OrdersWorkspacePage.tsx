@@ -18,6 +18,7 @@ type OrdersWorkspacePageProps = {
   selectedId: string;
   onSelectOrder: (id: string) => void;
   onClaimOrder: (id: string) => void;
+  onRejectOrder: (id: string, reason: string) => void;
   loading: boolean;
   busy: boolean;
   items: PickerItem[];
@@ -45,7 +46,7 @@ type OrdersWorkspacePageProps = {
 export function OrdersWorkspacePage(props: OrdersWorkspacePageProps) {
   const {
     orders, availableOrders, workspace, stores, activeShift, online, selected, selectedId,
-    onSelectOrder, onClaimOrder, loading, busy, items, details, codes, quantities, quality,
+    onSelectOrder, onClaimOrder, onRejectOrder, loading, busy, items, details, codes, quantities, quality,
     setQuality, packages, setPackages, products, reports, onCodeChange, onQuantityChange,
     onVerifyItem, onCamera, onReportOutOfStock, onSuggestReplacement, onSaveQuality,
     onSavePackages, onHandover, onAdvance,
@@ -53,6 +54,7 @@ export function OrdersWorkspacePage(props: OrdersWorkspacePageProps) {
   const pickedCount = items.reduce((total, item) => total + item.picked + item.missing, 0);
   const totalCount = items.reduce((total, item) => total + item.quantity, 0);
   const nextStatus = selected ? ({ Placed: 'Picking', Picking: 'Picked', Picked: 'Packed', Packed: 'ReadyForPickup' } as Record<string, string>)[selected.status] : undefined;
+  const selectedIsUnclaimed = Boolean(selected && availableOrders.some(order => order.id === selected.id));
 
   return (
     <div className="work-columns">
@@ -78,6 +80,7 @@ export function OrdersWorkspacePage(props: OrdersWorkspacePageProps) {
             <div className="available-order" key={order.id}>
               <AssignedOrderCard order={order} active={selectedId === order.id} onClick={() => onSelectOrder(order.id)} />
               <button className="button-secondary" disabled={busy} onClick={() => onClaimOrder(order.id)}>Claim order</button>
+              <button className="button-secondary reject-order" disabled={busy} onClick={() => { const reason = window.prompt('Why are you declining this order?'); if (reason?.trim()) onRejectOrder(order.id, reason.trim()); }}>Decline</button>
             </div>
           ))}
         </>}
@@ -121,7 +124,7 @@ export function OrdersWorkspacePage(props: OrdersWorkspacePageProps) {
             <ProductChecklistPanel items={items} />
           )}
 
-          {['Picked', 'Packed', 'ReadyForPickup', 'Assigned', 'Accepted'].includes(selected.status) && (
+          {['Picked', 'Packed', 'ReadyForPickup', 'Assigned', 'Accepted', 'ArrivedAtStore'].includes(selected.status) && (
             <PackingPage
               order={selected}
               items={items}
@@ -137,7 +140,7 @@ export function OrdersWorkspacePage(props: OrdersWorkspacePageProps) {
             />
           )}
 
-          {nextStatus && <button
+          {nextStatus && !(selected.status === 'Placed' && selectedIsUnclaimed) && <button
             className="button-primary advance"
             disabled={busy || !online || (selected.status === 'Picking' && pickedCount < totalCount) || (selected.status === 'Packed' && !details?.quality?.packingComplete)}
             onClick={onAdvance}

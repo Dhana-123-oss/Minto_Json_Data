@@ -145,7 +145,8 @@ public sealed class TransitionOrderHandler(IMintoDbContext db, IOrderStatusNotif
         [OrderStatus.Placed] = [OrderStatus.Picking], [OrderStatus.Picking] = [OrderStatus.Picked],
         [OrderStatus.Picked] = [OrderStatus.Packed], [OrderStatus.Packed] = [OrderStatus.ReadyForPickup],
         [OrderStatus.ReadyForPickup] = [OrderStatus.Assigned], [OrderStatus.Assigned] = [OrderStatus.Accepted],
-        [OrderStatus.Accepted] = [OrderStatus.OutForDelivery], [OrderStatus.OutForDelivery] = [OrderStatus.Delivered, OrderStatus.FailedDelivery],
+        [OrderStatus.Accepted] = [OrderStatus.ArrivedAtStore], [OrderStatus.ArrivedAtStore] = [OrderStatus.OutForDelivery],
+        [OrderStatus.OutForDelivery] = [OrderStatus.Delivered, OrderStatus.FailedDelivery],
         [OrderStatus.FailedDelivery] = [OrderStatus.ReturningToStore], [OrderStatus.ReturningToStore] = [OrderStatus.ReturnedToStore]
     };
 

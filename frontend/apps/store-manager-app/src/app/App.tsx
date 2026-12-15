@@ -43,7 +43,7 @@ export default function App() {
   const [session, setSession] = useState<ManagerSession | null>(() => getSession());
   const [tab, setTab] = useState<Tab>('dashboard');
   const [stores, setStores] = useState<Store[]>([]);
-  const [storeId, setStoreId] = useState(() => getSelectedStore());
+  const [storeId, setStoreId] = useState(() => session?.storeId || getSelectedStore());
   const [products, setProducts] = useState<Product[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
@@ -88,7 +88,7 @@ export default function App() {
       setSummary(summaryData);
       setReport(reportData);
       setLowStock(alerts.lowStock);
-      setStoreId(current => current || storeData[0]?.id || '');
+      setStoreId(current => storeData.some(store => store.id === current) ? current : storeData[0]?.id || '');
       setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load store operations.');

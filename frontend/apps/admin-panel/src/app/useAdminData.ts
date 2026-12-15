@@ -171,6 +171,9 @@ export function useAdminData({
           : String(row.role).toLowerCase().includes('manager') || String(row.role).toLowerCase().includes('supervisor')));
       } else if (active === 'analytics') {
         setRows([await api<Row>(endpoint.path, {}, token)]);
+      } else if (active === 'reconciliation') {
+        const report = await api<{ totals: Record<string, number>; records: Row[] }>(endpoint.path, {}, token);
+        setRows([{ entityType: 'Period totals', ...report.totals }, ...report.records]);
       } else if (active === 'darkstores' || active === 'skus' || active === 'payments') {
         setRows(unwrap(await api<unknown>(endpoint.path, {}, token)));
       } else {

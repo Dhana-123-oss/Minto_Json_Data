@@ -105,6 +105,11 @@ export default function App() {
     await run(() => api(`/operations/rider/orders/${selected.id}/pickup-scan`, { pickupCode: pickupCode.trim() }), 'Pickup verified. You’re on your way.');
   }
 
+  async function confirmStoreArrival() {
+    if (!selected) return;
+    await run(async () => api(`/operations/rider/orders/${selected.id}/arrival-confirmation`, await currentLocation()), 'Store arrival confirmed. The picker can now verify your package handoff.');
+  }
+
   async function allocateDevelopmentOrder(code: string) {
     await run(() => api('/operations/rider/development-allocate', { code }), 'Order assigned. Review the delivery and accept it to start.');
   }
@@ -117,8 +122,8 @@ export default function App() {
       return;
     }
     if (pickup) {
-      if (!selected || selected.status !== 'Accepted' || selected.id.toLowerCase() !== pickup[1].toLowerCase()) {
-        setError('This package QR does not match your accepted delivery. Select the assigned order and scan its package again.');
+      if (!selected || selected.status !== 'ArrivedAtStore' || selected.id.toLowerCase() !== pickup[1].toLowerCase()) {
+        setError('Confirm your arrival at the store before scanning the assigned package.');
         return;
       }
       await run(() => api(`/operations/rider/orders/${selected.id}/pickup-scan`, { pickupCode: pickup[2] }), 'Package verified and collected. Start delivery.');
@@ -152,7 +157,7 @@ export default function App() {
     onAcceptOrder={order => void run(() => api(`/operations/rider/orders/${order.id}/transition`, { status: 'Assigned' }), 'Delivery assignment accepted.')}
     onStartDelivery={order => void run(() => api(`/operations/rider/orders/${order.id}/transition`, { status: 'Accepted' }), 'Order accepted. Head to the store for pickup.')}
     onAdvanceOrder={() => void advanceOrder()} onRejectAssignment={order => void rejectAssignment(order)}
-    onConfirmPickup={() => void confirmPickupCode()} onAllocateDevelopmentOrder={code => void allocateDevelopmentOrder(code)}
+    onConfirmPickup={() => void confirmPickupCode()} onConfirmStoreArrival={() => void confirmStoreArrival()} onAllocateDevelopmentOrder={code => void allocateDevelopmentOrder(code)}
     onQrScan={value => void handleQrScan(value)} onReportIssue={event => void reportIssue(event)}
     onFailDelivery={reason => { if (selected) void run(() => api(`/operations/rider/orders/${selected.id}/transition`, { status: 'FailedDelivery', note: reason }), 'Failed delivery recorded. Return the package to your pickup store.'); }}
     onStartReturn={() => { if (selected) void run(() => api(`/operations/rider/orders/${selected.id}/transition`, { status: 'ReturningToStore' }), 'Return-to-store started. Follow navigation to the pickup store.'); }}

@@ -21,7 +21,7 @@ public static class ListPickerQueue
         var activeShift = await db.StaffShifts.Where(x => x.StaffId == actor && x.Role == "Picker" && x.Status == AttendanceStatus.CheckedIn).OrderByDescending(x => x.StartsAt).FirstOrDefaultAsync(ct);
         if (activeShift is null) return Results.Ok(Array.Empty<OrderResponse>());
         return Results.Ok((await db.Orders.Include(order => order.Lines)
-            .Where(order => (order.Status == OrderStatus.Placed || order.Status == OrderStatus.Picking || order.Status == OrderStatus.Picked || order.Status == OrderStatus.Packed || order.Status == OrderStatus.ReadyForPickup || order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted)
+            .Where(order => (order.Status == OrderStatus.Placed || order.Status == OrderStatus.Picking || order.Status == OrderStatus.Picked || order.Status == OrderStatus.Packed || order.Status == OrderStatus.ReadyForPickup || order.Status == OrderStatus.Assigned || order.Status == OrderStatus.Accepted || order.Status == OrderStatus.ArrivedAtStore)
                 && order.StoreId == activeShift.StoreId
                 && order.PickerId == actor)
             .OrderByDescending(order => order.IsPriority).ThenBy(order => order.CreatedAt).ToArrayAsync(ct)).Select(OrderResponse.From).ToArray());

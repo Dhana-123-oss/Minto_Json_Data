@@ -134,6 +134,7 @@ export default function App() {
             selectedId={data.selectedId}
             onSelectOrder={data.setSelectedId}
             onClaimOrder={actions.claimOrder}
+            onRejectOrder={actions.rejectOrder}
             loading={data.loading}
             busy={actions.busy}
             items={data.items}
