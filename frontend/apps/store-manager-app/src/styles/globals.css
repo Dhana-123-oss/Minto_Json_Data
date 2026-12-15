@@ -6,7 +6,7 @@
 .qr-render{display:grid;place-items:center;width:100%;height:100%}.qr-render svg{display:block;width:100%;height:100%}
 
 /* Keep interface copy readable across app screens. */
-:where(p, small, label, button, a, li, td, th, span, b, strong, em) { font-size: max(13px, .88em) !important; }
+:where(p, small, label, button, a, li, td, th, span, b, strong, em) { font-size: max(14px, .9em) !important; }
 
 .inventory-product{border-bottom:1px solid #edf0eb}.inventory-product .inventory-row{border-bottom:0}.inventory-location-row{display:grid;grid-template-columns:1.5fr 1fr 1fr auto;min-width:710px;align-items:center;gap:8px;padding:8px 12px 10px 24px;background:#fbfcfa;font-size:9px}.inventory-location-row label{display:flex;align-items:center;gap:6px;color:var(--muted)}.inventory-location-row input{width:100%;min-width:70px;border:1px solid var(--line);border-radius:5px;padding:6px;font-size:9px}.inventory-location-row button{border:0;border-radius:5px;background:#edf4e9;color:#3e6543;padding:6px 8px;font-size:8px}
 .availability-actions .simple-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line);font-size:12px}.availability-actions select{min-width:190px;border:1px solid var(--line);border-radius:6px;padding:8px;background:#fff}.availability-actions .simple-row:last-child{border-bottom:0}
