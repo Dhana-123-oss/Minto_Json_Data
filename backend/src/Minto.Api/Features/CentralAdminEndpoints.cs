@@ -332,6 +332,12 @@ public static class CentralAdminEndpoints
         else if (item.ProviderAttemptId is null) { item.ProviderAttemptId = Guid.NewGuid(); await db.SaveChangesAsync(ct); }
         try
         {
+            if (string.IsNullOrWhiteSpace(item.ProviderTransferReference))
+            {
+                var transfer = await stripe.TransferToConnectedAccountAsync(item, ct);
+                item.ProviderTransferReference = transfer.Id;
+                await db.SaveChangesAsync(ct);
+            }
             var result = await stripe.PayoutAsync(item, ct); await db.Entry(item).ReloadAsync(ct); item.ProviderReference = result.Id; if (item.Status == "Prepared") item.Status = $"Stripe:{result.Status}"; item.ConfirmedAt = DateTimeOffset.UtcNow;
             db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Stripe payout executed", Resource = $"Payout:{id};StripePayout:{result.Id};Status:{result.Status}" }); await db.SaveChangesAsync(ct); return Results.Ok(item);
         }

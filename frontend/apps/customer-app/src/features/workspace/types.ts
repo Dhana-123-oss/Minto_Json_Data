@@ -1,7 +1,7 @@
 import type { Product, CartLine } from '../cart/store/cart.store';
 import type { DeliveryCheck, SavedAddress } from '../addresses/AddressPicker';
 
-export type CustomerPage = 'home' | 'shop' | 'cart' | 'checkout' | 'account' | 'orders';
+export type CustomerPage = 'splash' | 'home' | 'shop' | 'cart' | 'checkout' | 'account' | 'orders' | 'history';
 export type CustomerSession = { accessToken: string; userId: string; name: string; email: string; role: string };
 export type DeliverySelection = { address: SavedAddress; check: DeliveryCheck };
 export type OrderReplacement = { id: string; orderLineId: string; replacementProductId: string; replacementProductName: string; reason: string; status: string };

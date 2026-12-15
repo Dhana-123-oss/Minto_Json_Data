@@ -7,6 +7,7 @@ type CartState = {
   count: number;
   subtotal: number;
   add: (product: Product) => void;
+  addMany: (items: Array<{ product: Product; quantity: number }>) => void;
   update: (id: string, quantity: number) => void;
   reconcile: (products: Product[]) => void;
   clear: () => void;
@@ -44,6 +45,16 @@ export function CartProvider({ children }: PropsWithChildren) {
       return existing
         ? current.map((line) => line.product.id === product.id ? { ...line, quantity: line.quantity + 1 } : line)
         : [...current, { product, quantity: 1 }];
+    }),
+    addMany: (items) => setCart((current) => {
+      const next = [...current];
+      for (const { product, quantity } of items) {
+        if (quantity < 1 || product.availableQuantity < 1) continue;
+        const index = next.findIndex((line) => line.product.id === product.id);
+        if (index < 0) next.push({ product, quantity: Math.min(quantity, product.availableQuantity) });
+        else next[index] = { product, quantity: Math.min(product.availableQuantity, next[index].quantity + quantity) };
+      }
+      return next;
     }),
     update: (id, quantity) => setCart((current) => quantity < 1
       ? current.filter((line) => line.product.id !== id)

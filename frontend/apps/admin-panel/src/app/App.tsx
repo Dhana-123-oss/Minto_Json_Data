@@ -196,6 +196,7 @@ export function App() {
         {riderReview && (
           <RiderReviewModal
             review={riderReview}
+            token={token}
             onClose={() => setRiderReview(null)}
             onAction={action => void actions.act(action, { id: riderReview.riderId })}
           />

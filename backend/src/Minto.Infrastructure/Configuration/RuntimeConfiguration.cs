@@ -53,6 +53,9 @@ public static class RuntimeConfiguration
             throw new InvalidOperationException("Set Stripe:ConnectPayoutsEnabled=true only after the Stripe Connect platform and connected-account payout capability are enabled.");
         if (!Uri.TryCreate(configuration["Stripe:ConnectReturnBaseUrl"], UriKind.Absolute, out var connectReturnBase) || connectReturnBase.Scheme != Uri.UriSchemeHttps || connectReturnBase.AbsolutePath != "/")
             throw new InvalidOperationException("Configure Stripe:ConnectReturnBaseUrl as the admin app's HTTPS origin for partner onboarding return links.");
+        var riderConnectReturn = configuration["Stripe:RiderConnectReturnBaseUrl"];
+        if (!string.IsNullOrWhiteSpace(riderConnectReturn) && (!Uri.TryCreate(riderConnectReturn, UriKind.Absolute, out var riderConnectReturnUri) || riderConnectReturnUri.Scheme != Uri.UriSchemeHttps || riderConnectReturnUri.AbsolutePath != "/"))
+            throw new InvalidOperationException("Configure Stripe:RiderConnectReturnBaseUrl as the rider app's HTTPS origin.");
         var s3Endpoint = configuration["Media:S3:Endpoint"];
         if (!string.IsNullOrWhiteSpace(s3Endpoint) && (!Uri.TryCreate(s3Endpoint, UriKind.Absolute, out var s3Uri) || s3Uri.Scheme != Uri.UriSchemeHttps))
             throw new InvalidOperationException("Media:S3:Endpoint must use HTTPS outside Development.");

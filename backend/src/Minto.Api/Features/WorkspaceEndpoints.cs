@@ -63,7 +63,7 @@ public static class WorkspaceEndpoints
             if (user.IsInRole("Rider")) orderResponse = orderResponse with { PickupCode = null };
             return Results.Ok(new {
                 order = orderResponse,
-                deliveryOtp = customer && order.RequiresOpenBoxDelivery && order.Status != OrderStatus.Delivered ? order.DeliveryOtp : null,
+                deliveryOtp = customer && order.Status != OrderStatus.Delivered ? order.DeliveryOtp : null,
                 quality = await db.QualityChecks.Where(x => x.OrderId == id).OrderByDescending(x => x.CompletedAt).FirstOrDefaultAsync(ct),
                 packages = string.IsNullOrWhiteSpace(order.PackagesJson) ? Array.Empty<object>() : System.Text.Json.JsonSerializer.Deserialize<object[]>(order.PackagesJson),
                 handover = await db.Handovers.Where(x => x.OrderId == id).OrderByDescending(x => x.HandedOverAt).FirstOrDefaultAsync(ct),

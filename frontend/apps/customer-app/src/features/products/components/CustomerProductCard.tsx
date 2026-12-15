@@ -1,9 +1,9 @@
 import type { ProductCardProps } from '../../workspace/types';
 
-export function CustomerProductCard({ product, quantity, onAdd, onUpdate }: ProductCardProps) {
+export function CustomerProductCard({ product, quantity, onAdd, onUpdate, onDetails }: ProductCardProps & { onDetails?: () => void }) {
   return (
     <article className="product-card">
-      <div className="product-photo"><img src={product.image} alt={product.name} /><span>{product.badge}</span></div>
+      <button type="button" className="product-photo product-photo-button" onClick={onDetails} aria-label={`View ${product.name} details`}><img src={product.image} alt={product.name} /><span>{product.badge}</span></button>
       <small>{product.category} · {product.unit}</small>
       <h3>{product.name}</h3>
       <div className="product-buy"><b>₹{product.price}</b>

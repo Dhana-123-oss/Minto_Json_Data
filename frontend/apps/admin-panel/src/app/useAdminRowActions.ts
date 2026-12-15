@@ -21,7 +21,8 @@ export function useAdminRowActions({ token, askInput, askConfirm, loadSection, s
     if (!token || (!row.id && !row.customerId && !row.productId)) return;
     try {
       let actionNotice: string | null = null;
-      if (action === 'view rider') { setRiderReview(await api<RiderReview>(`/admin/rider-applications/${row.id}`, {}, token)); return; }
+      if (action === 'reply support') { const message = await askInput(`Reply to customer ${valueText(row.customerId)}`); if (!message?.trim()) return; await api(`/features/support/${row.id}/reply`, json('POST', { message: message.trim() }), token); }
+      else if (action === 'view rider') { setRiderReview(await api<RiderReview>(`/admin/rider-applications/${row.id}`, {}, token)); return; }
       else if (action === 'view customer') { setCustomerWorkspace(await api<Row>(`/admin/central/customers/${row.id}/workspace`,{},token)); return; }
       else if (action === 'suspend customer' || action === 'restore customer') await api(`/admin/central/customers/${row.id}/status`, json('POST', { active: action === 'restore customer' }), token);
       else if (action === 'set store price') { const price = Number(await askInput(`New price for ${valueText(row.productName)} at store ${valueText(row.storeId)}`, String(row.globalPrice ?? ''))); if (!Number.isFinite(price) || price <= 0) return; const reason = await askInput('Reason for this store price override'); if (!reason?.trim()) return; await api(`/admin/central/pricing/${row.productId}`, json('PUT', { storeId: row.storeId, price, reason }), token); }
@@ -76,6 +77,7 @@ export function useAdminRowActions({ token, askInput, askConfirm, loadSection, s
       else if (action === 'edit configuration') { const keys=['deliveryCharge','handlingCharge','freeDeliveryMinimum','referralWalletCredit','riderRatePerKm','minimumScheduleMinutes','maximumScheduleDays','scheduleIntervalMinutes']; const next={...row}; for(const key of keys){const value=await askInput(key==='riderRatePerKm'?'Rider pay per kilometre (₹)':'Set '+human(key),String(row[key]??0)); if(value===null)return; const number=Number(value); if(!Number.isFinite(number))return; next[key]=number;} await api('/admin/central/checkout-rules',json('PUT',next),token); }
       else if (action === 'approve KYC') await api(`/features/riders/${row.id}/kyc/review`, json('POST', { approved: true }), token);
       else if (action === 'reject KYC') await api(`/features/riders/${row.id}/kyc/review`, json('POST', { approved: false }), token);
+      else if (action === 'resolve rider issue') { const resolution = await askInput('Resolution message to the rider'); if (!resolution?.trim()) return; await api(`/features/rider-issues/${row.id}/resolve`, json('POST', { resolution: resolution.trim() }), token); }
       else if (action === 'suspend' || action === 'restore') await api(`/features/riders/${row.id}/status`, json('POST', { suspended: action === 'suspend' }), token);
       else if (action === 'resolve') await api(`/features/complaints/${row.id}/resolve`, json('POST', { approved: true }), token);
       else if (action === 'settle') await api(`/features/settlements/${row.id}/settle`, json('POST'), token);

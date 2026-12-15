@@ -8,6 +8,8 @@ export const sections = [
   { id: 'catalog', label: 'Catalog & inventory', group: 'OPERATIONS', icon: Boxes },
   { id: 'gigs', label: 'Delivery gigs', group: 'OPERATIONS', icon: CalendarClock },
   { id: 'support', label: 'Customer support', group: 'OPERATIONS', icon: Headset },
+  { id: 'riderSupport', label: 'Rider support & SOS', group: 'OPERATIONS', icon: Headset },
+  { id: 'complaints', label: 'Complaints', group: 'OPERATIONS', icon: Headset },
   { id: 'finance', label: 'Finance & settlements', group: 'BUSINESS', icon: BadgeIndianRupee },
   { id: 'marketing', label: 'Marketing', group: 'BUSINESS', icon: Megaphone },
   { id: 'access', label: 'Access & audit', group: 'GOVERNANCE', icon: ShieldCheck },

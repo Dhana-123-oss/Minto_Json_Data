@@ -2,6 +2,19 @@
 
 Status meanings: **Implemented** means a persisted API and client path exists; **Partial** means some API/UI exists but a production integration or remaining screen wiring is needed; **Pending** means the capability is not yet complete.
 
+## Customer wallet and referrals update — 15 December 2026
+
+- Customer wallet UI now shows the persisted balance and ledger, supports checkout balance application, and starts Stripe Checkout top-ups (₹100–₹10,000). Credits are added only from a signature-verified `payment_intent.succeeded` webhook; top-up IDs are idempotent through the unique wallet-entry request ID. Wallet-funded zero-balance orders are marked paid, while partial wallet use is supported with COD. Partial wallet plus Stripe is blocked to avoid consuming funds before an online payment that may be cancelled.
+- Referral UI now shares/copies customer codes, accepts a code before the first order, and displays claim/reward history. Existing delivery transition logic credits the configured referral reward to both participants after an eligible first delivered order.
+- Stripe secret, checkout return URL, webhook secret, and delivery of `payment_intent.succeeded` events must be configured for wallet top-ups. No wallet credit is shown as paid before the signed webhook arrives. Code was not build-verified in this environment because frontend dependency installation could not reach the package registry; production database migration readiness remains a separate blocker noted below.
+
+## Customer reorder, support, and notifications update — 15 December 2026
+
+- Reorder now adds each still-listed item in one cart update, merging current quantities and capping additions at the selected store's available stock. Items removed from the catalogue are skipped with a customer-visible notice.
+- Customer support now supports categorized, optionally order-linked requests and threaded customer/agent replies. The admin panel has a customer conversation inbox and reply action; complaint resolution and refund review remain in their separate workspace. Agent replies create persisted customer notifications.
+- Customer notifications now have an unread count, read action, 15-second inbox polling while the account area is open, optional browser alerts while that area is open, and service-worker handling for compatible Web Push payloads. A Web Push sender and VAPID/provider configuration are still required for background delivery while the app is closed.
+- UI and endpoint changes were source-reviewed, but the app builds could not be verified here because dependency installation was blocked by package-registry connectivity.
+
 ## Verification update — 29 November 2026
 
 ### Rider gigs, offers, and delivery confirmation (images 29–32)

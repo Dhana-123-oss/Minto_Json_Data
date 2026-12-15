@@ -56,7 +56,7 @@ public static class CreateOrder
         var order = await mediator.Send(command, ct);
         return Results.Created($"/api/v1/commerce/orders/{order.Id}", OrderResponse.From(order) with
         {
-            DeliveryOtp = order.RequiresOpenBoxDelivery ? order.DeliveryOtp : null
+            DeliveryOtp = order.DeliveryOtp
         });
     }
 

@@ -46,6 +46,33 @@ public sealed class StripeOperations(IHttpClientFactory clients, IConfiguration 
         return new StripeCheckoutResult(body.RootElement.GetProperty("id").GetString()!, body.RootElement.GetProperty("url").GetString()!);
     }
 
+    public async Task<StripeCheckoutResult> CreateWalletTopupSessionAsync(string customerId, Guid topupId, decimal amount, CancellationToken ct)
+    {
+        var baseUrl = configuration["Stripe:CheckoutBaseUrl"]?.TrimEnd('/');
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var appUri) || (appUri.Scheme != Uri.UriSchemeHttps && !(appUri.IsLoopback && appUri.Scheme == Uri.UriSchemeHttp)))
+            throw new InvalidOperationException("Set Stripe:CheckoutBaseUrl to the customer app's HTTPS origin (HTTP is allowed only on localhost in development).");
+        var topup = topupId.ToString("D");
+        var form = new Dictionary<string, string>
+        {
+            ["mode"] = "payment",
+            ["client_reference_id"] = topup,
+            ["success_url"] = $"{baseUrl}/?wallet_topup=success&topup_id={Uri.EscapeDataString(topup)}",
+            ["cancel_url"] = $"{baseUrl}/?wallet_topup=cancelled",
+            ["line_items[0][price_data][currency]"] = "inr",
+            ["line_items[0][price_data][unit_amount]"] = ToMinorUnits(amount).ToString(CultureInfo.InvariantCulture),
+            ["line_items[0][price_data][product_data][name]"] = "Minto wallet top-up",
+            ["line_items[0][quantity]"] = "1",
+            ["metadata[MINTO_wallet_topup_id]"] = topup,
+            ["metadata[MINTO_wallet_customer_id]"] = customerId,
+            ["payment_intent_data[metadata][MINTO_wallet_topup_id]"] = topup,
+            ["payment_intent_data[metadata][MINTO_wallet_customer_id]"] = customerId
+        };
+        using var request = CreateRequest(HttpMethod.Post, "/v1/checkout/sessions", new FormUrlEncodedContent(form), $"minto-wallet-topup-{topupId:N}", null);
+        using var response = await clients.CreateClient("Stripe").SendAsync(request, ct);
+        using var body = await ReadResponseAsync(response, ct);
+        return new StripeCheckoutResult(body.RootElement.GetProperty("id").GetString()!, body.RootElement.GetProperty("url").GetString()!);
+    }
+
     public async Task<string?> GetCheckoutSessionUrlAsync(string sessionId, CancellationToken ct)
     {
         using var request = CreateRequest(HttpMethod.Get, $"/v1/checkout/sessions/{Uri.EscapeDataString(sessionId)}", null, null, null);
@@ -71,10 +98,25 @@ public sealed class StripeOperations(IHttpClientFactory clients, IConfiguration 
         return await PostAsync("/v1/payouts", form, $"minto-payout-{payout.Id:N}-{(payout.ProviderAttemptId ?? payout.Id):N}", payout.PayeeId, ct);
     }
 
+    public async Task<StripeOperationResult> TransferToConnectedAccountAsync(AdminPayout payout, CancellationToken ct)
+    {
+        if (!payout.PayeeId.StartsWith("acct_", StringComparison.Ordinal)) throw new InvalidOperationException("A verified Stripe connected account is required before transferring payout funds.");
+        var form = new Dictionary<string, string>
+        {
+            ["amount"] = ToMinorUnits(payout.Amount).ToString(CultureInfo.InvariantCulture),
+            ["currency"] = "inr",
+            ["destination"] = payout.PayeeId,
+            ["metadata[MINTO_payout_id]"] = payout.Id.ToString("D"),
+            ["metadata[MINTO_payee_type]"] = payout.PayeeType,
+            ["metadata[MINTO_recipient_id]"] = payout.RecipientId ?? string.Empty
+        };
+        return await PostAsync("/v1/transfers", form, $"minto-payout-transfer-{payout.Id:N}", null, ct);
+    }
+
     public async Task<StripeOnboardingLink> CreateConnectedAccountOnboardingLinkAsync(string email, string name, string payeeType, string payeeId, string? existingAccountId, CancellationToken ct)
     {
-        var baseUrl = configuration["Stripe:ConnectReturnBaseUrl"]?.TrimEnd('/') ?? configuration["Stripe:CheckoutBaseUrl"]?.TrimEnd('/');
-        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var appUri) || (appUri.Scheme != Uri.UriSchemeHttps && !(appUri.IsLoopback && appUri.Scheme == Uri.UriSchemeHttp))) throw new InvalidOperationException("Set Stripe:ConnectReturnBaseUrl to the admin app's HTTPS origin before creating an onboarding link.");
+        var baseUrl = (payeeType.Equals("Rider", StringComparison.OrdinalIgnoreCase) ? configuration["Stripe:RiderConnectReturnBaseUrl"] : configuration["Stripe:ConnectReturnBaseUrl"])?.TrimEnd('/') ?? (payeeType.Equals("Rider", StringComparison.OrdinalIgnoreCase) ? null : configuration["Stripe:CheckoutBaseUrl"]?.TrimEnd('/'));
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var appUri) || (appUri.Scheme != Uri.UriSchemeHttps && !(appUri.IsLoopback && appUri.Scheme == Uri.UriSchemeHttp))) throw new InvalidOperationException(payeeType.Equals("Rider", StringComparison.OrdinalIgnoreCase) ? "Set Stripe:RiderConnectReturnBaseUrl to the rider app's HTTPS origin before creating a payout onboarding link." : "Set Stripe:ConnectReturnBaseUrl to the admin app's HTTPS origin before creating an onboarding link.");
         var country = (configuration["Stripe:ConnectAccountCountry"] ?? "IN").Trim().ToUpperInvariant();
         if (country.Length != 2 || country.Any(character => character is < 'A' or > 'Z')) throw new InvalidOperationException("Stripe:ConnectAccountCountry must be a two-letter country code.");
         string accountId;

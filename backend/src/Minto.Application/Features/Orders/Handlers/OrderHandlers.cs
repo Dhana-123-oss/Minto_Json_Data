@@ -62,7 +62,7 @@ public sealed class CreateOrderHandler(IMintoDbContext db) : IRequestHandler<Cre
             RiderRatePerKm = checkoutRule.RiderRatePerKm,
             RiderPay = decimal.Round(command.DistanceKm * checkoutRule.RiderRatePerKm, 2, MidpointRounding.AwayFromZero),
             RequiresOpenBoxDelivery = requiresOpenBoxDelivery,
-            DeliveryOtp = requiresOpenBoxDelivery ? System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1_000_000).ToString() : null,
+            DeliveryOtp = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1_000_000).ToString(),
             PaymentMethod = command.PaymentMethod,
             IdempotencyKey = command.IdempotencyKey
         };
@@ -114,6 +114,7 @@ public sealed class CreateOrderHandler(IMintoDbContext db) : IRequestHandler<Cre
             wallet.Balance -= order.WalletApplied;
             db.WalletEntries.Add(new WalletEntry { CustomerId = command.CustomerId, OrderId = order.Id, Amount = -order.WalletApplied, Type = "OrderPayment", Description = "Applied to order" });
         }
+        if (order.Total == 0) order.PaymentCompleted = true;
         db.Orders.Add(order);
         var cart = await db.Carts.Include(item => item.Lines)
             .SingleOrDefaultAsync(item => item.CustomerId == command.CustomerId, ct);
@@ -144,7 +145,8 @@ public sealed class TransitionOrderHandler(IMintoDbContext db, IOrderStatusNotif
         [OrderStatus.Placed] = [OrderStatus.Picking], [OrderStatus.Picking] = [OrderStatus.Picked],
         [OrderStatus.Picked] = [OrderStatus.Packed], [OrderStatus.Packed] = [OrderStatus.ReadyForPickup],
         [OrderStatus.ReadyForPickup] = [OrderStatus.Assigned], [OrderStatus.Assigned] = [OrderStatus.Accepted],
-        [OrderStatus.Accepted] = [OrderStatus.OutForDelivery], [OrderStatus.OutForDelivery] = [OrderStatus.Delivered]
+        [OrderStatus.Accepted] = [OrderStatus.OutForDelivery], [OrderStatus.OutForDelivery] = [OrderStatus.Delivered, OrderStatus.FailedDelivery],
+        [OrderStatus.FailedDelivery] = [OrderStatus.ReturningToStore], [OrderStatus.ReturningToStore] = [OrderStatus.ReturnedToStore]
     };
 
     /// <inheritdoc />
@@ -154,6 +156,9 @@ public sealed class TransitionOrderHandler(IMintoDbContext db, IOrderStatusNotif
             ?? throw new KeyNotFoundException("Order not found");
         if (!Allowed.TryGetValue(order.Status, out var next) || !next.Contains(command.Status))
             throw new InvalidOperationException($"Invalid transition {order.Status} -> {command.Status}");
+        if (command.Status == OrderStatus.FailedDelivery && string.IsNullOrWhiteSpace(command.Note))
+            throw new InvalidOperationException("Choose a failed-delivery reason before continuing.");
+        if (command.Note is { Length: > 500 }) throw new InvalidOperationException("The delivery note is too long.");
         var picking = command.Status is OrderStatus.Picking or OrderStatus.Picked or OrderStatus.Packed or OrderStatus.ReadyForPickup;
         var owner = picking ? order.PickerId : order.RiderId;
         if (owner is not null && owner != command.ActorId)
@@ -172,9 +177,9 @@ public sealed class TransitionOrderHandler(IMintoDbContext db, IOrderStatusNotif
             throw new InvalidOperationException("Online payment has not been confirmed.");
         if (command.Status == OrderStatus.Delivered && !await db.DeliveryProofs.AnyAsync(x => x.OrderId == order.Id, ct))
             throw new InvalidOperationException("Delivery proof is required.");
-        if (command.Status == OrderStatus.Delivered && order.RequiresOpenBoxDelivery &&
+        if (command.Status == OrderStatus.Delivered &&
             !await db.DeliveryProofs.AnyAsync(x => x.OrderId == order.Id && x.CustomerOtp == order.DeliveryOtp, ct))
-            throw new InvalidOperationException("Verified customer OTP proof is required for open-box delivery.");
+            throw new InvalidOperationException("Verified customer OTP proof is required for delivery.");
         if (command.Status == OrderStatus.Picking) order.PickerId = command.ActorId;
         if (command.Status is OrderStatus.Assigned or OrderStatus.Accepted) order.RiderId = command.ActorId;
         if (command.Status == OrderStatus.OutForDelivery && (string.IsNullOrWhiteSpace(order.PickupCode) || order.PickupCode != command.PickupCode))
@@ -182,6 +187,8 @@ public sealed class TransitionOrderHandler(IMintoDbContext db, IOrderStatusNotif
         if (command.Status == OrderStatus.OutForDelivery && !await db.Handovers.AnyAsync(x => x.OrderId == order.Id && x.RiderId == command.ActorId, ct))
             throw new InvalidOperationException("Picker handover verification is required before leaving the store.");
         if (command.Status == OrderStatus.ReadyForPickup) order.PickupCode = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1_000_000).ToString();
+        if ((command.Status is OrderStatus.ReadyForPickup or OrderStatus.OutForDelivery) && string.IsNullOrWhiteSpace(order.DeliveryOtp))
+            order.DeliveryOtp = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1_000_000).ToString();
         order.Status = command.Status;
         order.Version++;
         if (command.Status == OrderStatus.Delivered && order.PaymentMethod == "COD") order.PaymentCompleted = true;
@@ -206,7 +213,7 @@ public sealed class TransitionOrderHandler(IMintoDbContext db, IOrderStatusNotif
                 }
             }
         }
-        db.OrderEvents.Add(new OrderEvent { OrderId = order.Id, Status = order.Status.ToString(), ActorId = command.ActorId });
+        db.OrderEvents.Add(new OrderEvent { OrderId = order.Id, Status = order.Status.ToString(), ActorId = command.ActorId, Note = command.Note?.Trim() });
         db.Notifications.Add(new Notification { UserId = order.CustomerId, Title = "Order update", Message = $"Your order is now {order.Status}.", Type = "OrderStatus" });
         db.Outbox.Add(new OutboxMessage { EventType = "OrderStatusChanged", Payload = JsonSerializer.Serialize(new { orderId = order.Id, status = order.Status.ToString(), actorId = command.ActorId }) });
         await db.SaveChangesAsync(ct);

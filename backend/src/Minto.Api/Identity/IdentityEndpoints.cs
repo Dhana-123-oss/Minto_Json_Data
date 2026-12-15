@@ -56,7 +56,29 @@ public static class IdentityEndpoints
         group.MapPost("/otp/verify", VerifyOtpAsync).WithName("VerifyOtp").AllowAnonymous();
         group.MapPost("/customer/onboarding/otp", RequestCustomerOnboardingOtpAsync).WithName("RequestCustomerOnboardingOtp").AllowAnonymous();
         group.MapGet("/me", (ClaimsPrincipal user) => Results.Ok(new MeResponse(user.FindFirstValue(ClaimTypes.NameIdentifier)!, user.FindFirstValue(ClaimTypes.Email)!, user.FindFirstValue(ClaimTypes.Role)!, user.FindFirstValue("name") ?? user.FindFirstValue("preferred_username") ?? "Administrator"))).RequireAuthorization();
+        group.MapPut("/customer/profile", UpdateCustomerProfileAsync).RequireAuthorization();
         return app;
+    }
+
+    private static async Task<IResult> UpdateCustomerProfileAsync(CustomerProfileRequest request, ClaimsPrincipal user, MintoDbContext db, IWebHostEnvironment environment, CancellationToken ct)
+    {
+        if (!user.IsInRole("Customer")) return Results.Forbid();
+        var id = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        var customer = await db.CustomerAccounts.SingleOrDefaultAsync(item => item.Id == id && item.Active, ct);
+        if (customer is null && environment.IsDevelopment() && DevUsers.All.SingleOrDefault(item => item.Id == id && item.Role == "Customer") is { } demoCustomer)
+        {
+            customer = new CustomerAccount { Id = demoCustomer.Id, FullName = demoCustomer.Name, Phone = demoCustomer.Phone, Email = demoCustomer.Email, PhoneVerified = true, Active = true };
+            db.CustomerAccounts.Add(customer);
+        }
+        if (customer is null) return Results.NotFound(new { error = "Customer profile was not found." });
+        var name = (request.FullName ?? string.Empty).Trim();
+        var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim().ToLowerInvariant();
+        if (name.Length is < 2 or > 100) return Results.BadRequest(new { error = "Name must be between 2 and 100 characters." });
+        if (email is not null && (!System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email)) return Results.BadRequest(new { error = "Enter a valid email address or leave it blank." });
+        if (email is not null && await db.CustomerAccounts.AnyAsync(item => item.Id != customer.Id && item.Email == email, ct)) return Results.Conflict(new { error = "That email is already used by another customer." });
+        customer.FullName = name; customer.Email = email;
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { userId = customer.Id, name = customer.FullName, email = customer.Email ?? string.Empty, role = "Customer" });
     }
 
     private static async Task<IResult> LoginAsync(LoginRequest request, IConfiguration configuration, IWebHostEnvironment environment, MintoDbContext db, HttpContext http)
@@ -210,6 +232,7 @@ public static class IdentityEndpoints
 public sealed record LoginRequest(string Email, string Password);
 public sealed record OtpRequest(string Phone);
 public sealed record CustomerOnboardingRequest(string FullName, string Phone, string? Email);
+public sealed record CustomerProfileRequest(string FullName, string? Email);
 public sealed record RiderOnboardingRequest(string FullName, string Phone);
 public sealed record OtpVerifyRequest(Guid ChallengeId, string Code);
 /// <summary>Login response.</summary>

@@ -1,1 +1,1 @@
-export function SplashPage(){return <p>Welcome to Minto</p>}
+export function SplashPage({ onContinue, onSignIn }: { onContinue: () => void; onSignIn: () => void }) { return <main className="splash-screen"><div className="splash-mark">minto</div><p>Good things, close by.</p><h1>Fresh essentials,<br/>delivered your way.</h1><p>Shop your neighbourhood store and get everyday favourites at your door.</p><button className="primary-button" onClick={onContinue}>Explore Minto →</button><button className="plain-button" onClick={onSignIn}>Sign in or create account</button></main> }

@@ -35,6 +35,10 @@ export function getPanelActions(section: string, row: Row): PanelAction[] {
     case 'banners':
       return [['edit banner', 'Edit'], ['toggle banner', row.isActive ? 'Pause' : 'Activate'], ['delete banner', 'Delete']];
     case 'support':
+      return [['reply support', 'Reply']];
+    case 'riderSupport':
+      return String(row.status).toLowerCase() === 'resolved' ? [] : [['resolve rider issue', 'Resolve & reply']];
+    case 'complaints':
       return String(row.status).toLowerCase().includes('resolv') ? [] : [['resolve', 'Resolve'], ['refund', 'Refund']];
     case 'refunds':
       return row.status === 'Pending' || row.providerStatus === 'failed' || row.providerStatus === 'canceled'

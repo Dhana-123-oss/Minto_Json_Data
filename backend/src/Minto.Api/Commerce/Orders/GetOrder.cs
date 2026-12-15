@@ -16,6 +16,6 @@ public static class GetOrder
 
     private static async Task<IResult> HandleAsync(Guid id, ClaimsPrincipal user, MintoDbContext db, CancellationToken ct) =>
         await db.Orders.Include(order => order.Lines).SingleOrDefaultAsync(order => order.Id == id && order.CustomerId == user.FindFirstValue(ClaimTypes.NameIdentifier), ct) is { } order
-            ? Results.Ok(OrderResponse.From(order) with { DeliveryOtp = order.RequiresOpenBoxDelivery && order.Status != Minto.Domain.OrderStatus.Delivered ? order.DeliveryOtp : null })
+            ? Results.Ok(OrderResponse.From(order) with { DeliveryOtp = order.Status != Minto.Domain.OrderStatus.Delivered ? order.DeliveryOtp : null })
             : Results.NotFound();
 }

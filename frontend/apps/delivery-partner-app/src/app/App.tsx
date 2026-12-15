@@ -5,6 +5,7 @@ import { PartnerSignIn } from '../features/authentication/PartnerSignIn';
 import { RiderOnboarding } from '../features/onboarding/RiderOnboarding';
 import { useLocationTracking } from '../features/location-tracking/hooks/useLocationTracking';
 import { RiderDashboard } from '../features/workspace/RiderDashboard';
+import { currentLocation } from '../features/location-tracking/services/location.service';
 
 const nextStatus: Record<string, string> = { OutForDelivery: 'Delivered' };
 
@@ -20,8 +21,8 @@ export default function App() {
   const [error, setError] = useState('');
   const [authNotice, setAuthNotice] = useState('');
   const [notice, setNotice] = useState('');
-  const { share, sharing, error: locationError } = useLocationTracking();
   const selected = orders.find(order => order.id === selectedId);
+  const { share, sharing, error: locationError } = useLocationTracking(selected?.status === 'OutForDelivery' ? selected.id : undefined);
 
   const load = useCallback(async (quiet = false) => {
     if (!session) return;
@@ -65,12 +66,12 @@ export default function App() {
     return () => window.removeEventListener('minto:rider-session-expired', handleExpired);
   }, []);
 
-  async function run(action: () => Promise<unknown>, success: string) {
+  async function run(action: () => Promise<unknown>, success: string | ((result: unknown) => string)) {
     if (busy) return;
     setBusy(true);
     setError('');
     setNotice('');
-    try { await action(); setNotice(success); await load(true); }
+    try { const result = await action(); setNotice(typeof success === 'function' ? success(result) : success); await load(true); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Action could not be completed.'); }
     finally { setBusy(false); }
   }
@@ -87,8 +88,8 @@ export default function App() {
     await run(async () => {
       if (status === 'OutForDelivery' && !pickupCode.trim()) throw new Error('Enter the pickup code from the store team.');
       if (status === 'Delivered') {
-        if (selected.requiresOpenBoxDelivery && !deliveryOtp.trim()) throw new Error('Enter the customer OTP for this open-box delivery.');
-        await api(`/features/orders/${selected.id}/delivery-proof`, selected.requiresOpenBoxDelivery ? { otp: deliveryOtp.trim() } : {});
+        if (!deliveryOtp.trim()) throw new Error('Enter the customer delivery OTP.');
+        await api(`/features/orders/${selected.id}/delivery-proof`, { otp: deliveryOtp.trim() });
       }
       await api(`/operations/rider/orders/${selected.id}/transition`, { status, pickupCode });
       if (status === 'Delivered') setSelectedId('');
@@ -112,7 +113,7 @@ export default function App() {
     const allocation = /^MINTO:ALLOCATE:([0-9a-f-]{36}):([0-9a-f]{48})$/i.exec(value.trim());
     const pickup = /^MINTO:PICKUP:([0-9a-f-]{36}):(\d{6})$/i.exec(value.trim());
     if (allocation) {
-      await run(() => api('/operations/rider/allocate', { storeId: allocation[1], token: allocation[2] }), 'Order assigned. Review the delivery and accept it to start.');
+      await run(() => api<{ orderAssigned: boolean; store?: { name?: string } }>('/operations/rider/allocate', { storeId: allocation[1], token: allocation[2] }), result => result.orderAssigned ? `Checked in${result.store?.name ? ` at ${result.store.name}` : ''}. An order is assigned; review and accept it to start.` : `Checked in${result.store?.name ? ` at ${result.store.name}` : ''}. No ready orders are waiting; stay online and scan again when the store QR refreshes.`);
       return;
     }
     if (pickup) {
@@ -129,12 +130,13 @@ export default function App() {
   async function reportIssue(event: FormEvent) {
     event.preventDefault();
     if (!supportText.trim()) return;
-    await run(async () => { await api('/features/rider-issues', { orderId: selected?.id || null, type: 'Safety', description: supportText.trim() }); setSupportText(''); }, 'Your issue was sent to the operations team.');
+    await run(async () => { await api('/features/rider-issues', { orderId: selected?.id || null, type: supportType, description: supportText.trim() }); setSupportText(''); }, supportType === 'Emergency' ? 'Emergency alert sent to Minto operations. Contact local emergency services if you are in immediate danger.' : 'Your issue was sent to the operations team.');
   }
 
   const [pickupCode, setPickupCode] = useState('');
   const [deliveryOtp, setDeliveryOtp] = useState('');
   const [supportText, setSupportText] = useState('');
+  const [supportType, setSupportType] = useState('Support');
 
   function handleSignIn() { setOverview(null); setOrders([]); setWorkspaceChecked(false); setError(''); setAuthNotice(''); setSession(getSession()); }
   function handleSignOut() { clearSession(); localStorage.removeItem('minto_session'); setSession(null); setOverview(null); setOrders([]); setWorkspaceChecked(false); }
@@ -151,9 +153,13 @@ export default function App() {
     onStartDelivery={order => void run(() => api(`/operations/rider/orders/${order.id}/transition`, { status: 'Accepted' }), 'Order accepted. Head to the store for pickup.')}
     onAdvanceOrder={() => void advanceOrder()} onRejectAssignment={order => void rejectAssignment(order)}
     onConfirmPickup={() => void confirmPickupCode()} onAllocateDevelopmentOrder={code => void allocateDevelopmentOrder(code)}
-    onQrScan={value => void handleQrScan(value)} onReportIssue={event => void reportIssue(event)} onSignOut={handleSignOut}
+    onQrScan={value => void handleQrScan(value)} onReportIssue={event => void reportIssue(event)}
+    onFailDelivery={reason => { if (selected) void run(() => api(`/operations/rider/orders/${selected.id}/transition`, { status: 'FailedDelivery', note: reason }), 'Failed delivery recorded. Return the package to your pickup store.'); }}
+    onStartReturn={() => { if (selected) void run(() => api(`/operations/rider/orders/${selected.id}/transition`, { status: 'ReturningToStore' }), 'Return-to-store started. Follow navigation to the pickup store.'); }}
+    onConfirmReturn={() => { if (selected) void run(async () => api(`/operations/rider/orders/${selected.id}/return-confirmation`, await currentLocation()), 'Package return confirmed at the store.'); }}
+    onSignOut={handleSignOut}
     shareLocation={() => { if (selected) void share(selected.id); }} sharingLocation={sharing}
     pickupCode={pickupCode} deliveryOtp={deliveryOtp} setPickupCode={setPickupCode} setDeliveryOtp={setDeliveryOtp}
-    supportText={supportText} setSupportText={setSupportText}
+    supportText={supportText} setSupportText={setSupportText} supportType={supportType} setSupportType={setSupportType}
   />;
 }

@@ -81,6 +81,29 @@ public static class StripeWebhookEndpoint
                     db.AuditEntries.Add(new AuditEntry { ActorId = "stripe-webhook", Action = $"Stripe payment {type}", Resource = $"Order:{orderId};PaymentIntent:{providerId}" });
                 }
             }
+            else if (type == "payment_intent.succeeded" && metadata.ValueKind == JsonValueKind.Object
+                && metadata.TryGetProperty("MINTO_wallet_topup_id", out var topupValue) && Guid.TryParse(topupValue.GetString(), out var topupId)
+                && metadata.TryGetProperty("MINTO_wallet_customer_id", out var customerValue) && customerValue.ValueKind == JsonValueKind.String)
+            {
+                var customerId = customerValue.GetString();
+                var amount = obj.TryGetProperty("amount", out var amountValue) ? amountValue.GetInt64() : 0;
+                if (!string.IsNullOrWhiteSpace(customerId) && Text(obj, "currency") == "inr" && amount is >= 10000 and <= 1000000)
+                {
+                    var rupees = amount / 100m;
+                    var previous = await db.WalletEntries.SingleOrDefaultAsync(item => item.AdminRequestId == topupId, ct);
+                    if (previous is null)
+                    {
+                        var wallet = await db.CustomerWallets.FindAsync([customerId], ct) ?? new CustomerWallet { CustomerId = customerId };
+                        wallet.Balance += rupees; db.CustomerWallets.Update(wallet);
+                        db.WalletEntries.Add(new WalletEntry { AdminRequestId = topupId, CustomerId = customerId, Amount = rupees, Type = "StripeTopup", Description = $"Stripe wallet top-up · {providerId}" });
+                        db.AuditEntries.Add(new AuditEntry { ActorId = "stripe-webhook", Action = "Stripe wallet top-up credited", Resource = $"Customer:{customerId};Topup:{topupId};PaymentIntent:{providerId};Amount:{rupees}" });
+                    }
+                    else if (previous.CustomerId != customerId || previous.Amount != rupees || previous.Type != "StripeTopup")
+                    {
+                        db.AuditEntries.Add(new AuditEntry { ActorId = "stripe-webhook", Action = "Stripe wallet top-up conflict", Resource = $"Topup:{topupId};PaymentIntent:{providerId}" });
+                    }
+                }
+            }
         }
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { received = true });

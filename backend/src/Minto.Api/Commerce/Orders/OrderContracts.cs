@@ -9,4 +9,4 @@ public sealed record CreateOrderRequest(string Address, string PaymentMethod, Li
 public sealed record CreateOrderLine(Guid ProductId, int Quantity);
 
 /// <summary>The body of the order state transition operation.</summary>
-public sealed record TransitionOrderRequest(OrderStatus Status, string ActorId, string? PickupCode);
+public sealed record TransitionOrderRequest(OrderStatus Status, string ActorId, string? PickupCode, string? Note = null);

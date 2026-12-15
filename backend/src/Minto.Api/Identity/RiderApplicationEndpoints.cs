@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Minto.Domain;
@@ -18,6 +19,7 @@ public static class RiderApplicationEndpoints
         group.MapPut("/vehicle", SaveVehicle);
         group.MapPut("/bank", SaveBank);
         group.MapPut("/documents/{type}", SaveDocument);
+        group.MapPost("/documents/{type}/upload", UploadDocument);
         group.MapPut("/face-selfie", SaveFaceSelfie);
         group.MapPost("/submit", SubmitApplication);
         var review = app.MapGroup("/api/v1/admin/rider-applications").WithTags("Rider application review").RequireAuthorization();
@@ -30,7 +32,8 @@ public static class RiderApplicationEndpoints
         if (!user.IsInRole("Admin") && !user.IsInRole("Manager")) return Results.Forbid();
         var rider = await db.Riders.FindAsync([riderId], ct); if (rider is null) return Results.NotFound();
         var application = await db.RiderApplications.FindAsync([riderId], ct);
-        var docs = await db.KycDocuments.Where(x => x.RiderId == riderId).Select(x => new { x.Type, x.DocumentReference, status = x.Status.ToString(), x.SubmittedAt }).ToListAsync(ct);
+        var storedDocs = await db.KycDocuments.Where(x => x.RiderId == riderId).ToListAsync(ct);
+        var docs = storedDocs.Select(x => new { x.Type, documentReference = GetDocumentReference(x.DocumentReference, protection), imageData = GetDocumentData(x.DocumentReference, protection), status = x.Status.ToString(), x.SubmittedAt }).ToList();
         string? selfie = null;
         if (!string.IsNullOrWhiteSpace(application?.FaceImageProtected))
         {
@@ -38,7 +41,7 @@ public static class RiderApplicationEndpoints
             catch (System.Security.Cryptography.CryptographicException) { }
         }
         var reviewedApplication = application is null ? null : new { application.RiderId, application.FullName, application.DateOfBirth, application.Email, application.Address, application.City, application.PostalCode, application.VehicleType, application.VehicleRegistration, application.BankAccountHolder, bankAccountLast4 = RevealLast4(application.BankAccountProtected, protection), application.BankIfsc, application.Status, application.UpdatedAt, application.SubmittedAt };
-        return Results.Ok(new { riderId, rider.Name, rider.Phone, kycStatus = rider.KycStatus.ToString(), application = reviewedApplication, documents = docs, selfieImageData = selfie });
+        return Results.Ok(new { riderId, rider.Name, rider.Phone, storeId = rider.StoreId, zoneId = rider.ZoneId, kycStatus = rider.KycStatus.ToString(), application = reviewedApplication, documents = docs, selfieImageData = selfie });
     }
 
     private static async Task<IResult> GetApplication(ClaimsPrincipal user, MintoDbContext db, IDataProtectionProvider protection, CancellationToken ct)
@@ -108,6 +111,40 @@ public static class RiderApplicationEndpoints
         await db.SaveChangesAsync(ct); return Results.Ok(new { type = docType, status = "Pending" });
     }
 
+    private static async Task<IResult> UploadDocument(string type, DocumentUploadBody body, ClaimsPrincipal user, MintoDbContext db, IDataProtectionProvider protection, CancellationToken ct)
+    {
+        if (!RequiredDocuments.Contains(type, StringComparer.OrdinalIgnoreCase) || type.Equals("Face", StringComparison.OrdinalIgnoreCase)) return Results.BadRequest(new { error = "Choose a supported identity or vehicle document." });
+        if (body.ContentType is not ("image/jpeg" or "image/png" or "application/pdf") || string.IsNullOrWhiteSpace(body.FileData) || body.FileData.Length > 7_100_000) return Results.BadRequest(new { error = "Choose a JPEG, PNG, or PDF no larger than 5 MB." });
+        var prefix = $"data:{body.ContentType};base64,";
+        if (!body.FileData.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return Results.BadRequest(new { error = "The selected file could not be verified." });
+        try { if (Convert.FromBase64String(body.FileData[prefix.Length..]).Length > 5 * 1024 * 1024) return Results.BadRequest(new { error = "Document files must be no larger than 5 MB." }); }
+        catch (FormatException) { return Results.BadRequest(new { error = "The selected file is invalid." }); }
+        var safeName = Path.GetFileName(body.FileName ?? "document");
+        if (safeName.Length > 120) safeName = safeName[^120..];
+        var id = Actor(user); var docType = RequiredDocuments.First(x => x.Equals(type, StringComparison.OrdinalIgnoreCase));
+        var protectedData = protection.CreateProtector("Minto.RiderKycDocument.v1").Protect(System.Text.Json.JsonSerializer.Serialize(new { name = safeName, contentType = body.ContentType, data = body.FileData }));
+        var doc = await db.KycDocuments.FirstOrDefaultAsync(x => x.RiderId == id && x.Type == docType, ct);
+        if (doc is null) db.KycDocuments.Add(new KycDocument { RiderId = id, Type = docType, DocumentReference = $"upload:v1:{protectedData}" });
+        else { doc.DocumentReference = $"upload:v1:{protectedData}"; doc.Status = ReviewStatus.Pending; doc.SubmittedAt = DateTimeOffset.UtcNow; }
+        var rider = await db.Riders.FindAsync([id], ct); if (rider is not null && rider.KycStatus != ReviewStatus.Approved) rider.KycStatus = ReviewStatus.Pending;
+        var app = await GetOrCreate(id, db, ct); app.Status = "InProgress"; app.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct); return Results.Ok(new { type = docType, status = "Pending", fileName = safeName });
+    }
+
+    private static string GetDocumentReference(string value, IDataProtectionProvider protection)
+    {
+        if (!value.StartsWith("upload:v1:", StringComparison.Ordinal)) return value;
+        try { return JsonDocument.Parse(protection.CreateProtector("Minto.RiderKycDocument.v1").Unprotect(value[10..])).RootElement.GetProperty("name").GetString() ?? "Uploaded document"; }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or JsonException or KeyNotFoundException) { return "Encrypted uploaded document"; }
+    }
+
+    private static string? GetDocumentData(string value, IDataProtectionProvider protection)
+    {
+        if (!value.StartsWith("upload:v1:", StringComparison.Ordinal)) return null;
+        try { return JsonDocument.Parse(protection.CreateProtector("Minto.RiderKycDocument.v1").Unprotect(value[10..])).RootElement.GetProperty("data").GetString(); }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or JsonException or KeyNotFoundException) { return null; }
+    }
+
     private static async Task<IResult> SaveFaceSelfie(FaceSelfieBody body, ClaimsPrincipal user, MintoDbContext db, IDataProtectionProvider protection, CancellationToken ct)
     {
         var data = body.ImageData ?? "";
@@ -155,5 +192,6 @@ public static class RiderApplicationEndpoints
     public sealed record VehicleBody(string VehicleType, string? Registration);
     public sealed record BankBody(string AccountHolder, string AccountNumber, string Ifsc);
     public sealed record DocumentBody(string Reference);
+    public sealed record DocumentUploadBody(string? FileName, string? ContentType, string? FileData);
     public sealed record FaceSelfieBody(string ImageData);
 }

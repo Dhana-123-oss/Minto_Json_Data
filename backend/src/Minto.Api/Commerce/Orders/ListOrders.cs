@@ -18,7 +18,7 @@ public static class ListOrders
         Results.Ok((await db.Orders.Include(order => order.Lines).Where(order => order.CustomerId == user.FindFirstValue(ClaimTypes.NameIdentifier))
             .OrderByDescending(order => order.CreatedAt).ToArrayAsync(ct)).Select(order => OrderResponse.From(order) with
             {
-                DeliveryOtp = order.RequiresOpenBoxDelivery && order.Status != Minto.Domain.OrderStatus.Delivered ? order.DeliveryOtp : null
+                DeliveryOtp = order.Status != Minto.Domain.OrderStatus.Delivered ? order.DeliveryOtp : null
             }).ToArray());
 }
 
@@ -37,6 +37,9 @@ public sealed record OrderResponse(Guid Id, string CustomerId, string Address, M
     public decimal RiderRatePerKm { get; init; }
     public decimal RiderPay { get; init; }
     public DateTimeOffset? ScheduledFor { get; init; }
+    public string? PickupAddress { get; init; }
+    public decimal? PickupLatitude { get; init; }
+    public decimal? PickupLongitude { get; init; }
 
     public static OrderResponse From(Minto.Domain.Order order) => new(order.Id, order.CustomerId, order.Address, order.Status,
         order.PaymentMethod, order.PaymentCompleted, order.Total, order.CreatedAt, order.StoreId, order.PickerId, order.RiderId, order.PickupCode, order.DeliveryDeadline, order.IsPriority,

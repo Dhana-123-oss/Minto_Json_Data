@@ -67,6 +67,18 @@ export function RiderOnboarding({ session, onSignOut, onContinueToRiderApp }: { 
     setRefs(current => ({ ...current, [type]: '' }));
   }
 
+  async function uploadDocument(type: string, file: File) {
+    if (!['image/jpeg', 'image/png', 'application/pdf'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setError('Choose a JPEG, PNG, or PDF smaller than 5 MB.'); return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      void action(() => api(`/rider-application/documents/${type}/upload`, { fileName: file.name, contentType: file.type, fileData: String(reader.result) }), `${type} document uploaded for manual review.`);
+    };
+    reader.onerror = () => setError('The selected document could not be read.');
+    reader.readAsDataURL(file);
+  }
+
   async function saveSelfie(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]; if (!file) return;
     if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) { setError('Choose a JPEG or PNG selfie smaller than 5 MB.'); return; }
@@ -134,7 +146,7 @@ export function RiderOnboarding({ session, onSignOut, onContinueToRiderApp }: { 
 
     <section hidden={activeStep !== 2} className="panel onboarding-section"><div className="panel-heading"><div><small className="eyebrow">03 · IDENTITY CHECKS</small><h2>Document verification</h2></div><span className="pill">Review required</span></div>
       <p className="onboarding-note">Submit the provider reference for each verification. Until a verification provider is connected, submissions remain pending manual review. Never enter a full Aadhaar or PAN number here.</p>
-      {documents.filter(([type]) => needsVehicleDocuments || !['DrivingLicence', 'VehicleRegistration'].includes(type)).map(([type, title, description]) => <div className="verification-row" key={type}><div><b>{title}</b><small>{description}</small></div><span className={`document-state ${application.documents[type] !== 'Missing' ? 'is-pending' : ''}`}>{application.documents[type]}</span><input aria-label={`${title} reference`} value={refs[type] || ''} onChange={event => setRefs(current => ({ ...current, [type]: event.target.value }))} placeholder="Provider reference / allowed suffix"/><button className="button-secondary" disabled={busy} onClick={() => void saveReference(type)}>Save</button></div>)}
+      {documents.filter(([type]) => needsVehicleDocuments || !['DrivingLicence', 'VehicleRegistration'].includes(type)).map(([type, title, description]) => <div className="verification-row" key={type}><div><b>{title}</b><small>{description}</small></div><span className={`document-state ${application.documents[type] !== 'Missing' ? 'is-pending' : ''}`}>{application.documents[type]}</span><input aria-label={`${title} file`} type="file" accept="image/jpeg,image/png,application/pdf" onChange={event => { const file = event.target.files?.[0]; if (file) void uploadDocument(type, file); event.currentTarget.value = ''; }}/><input aria-label={`${title} reference`} value={refs[type] || ''} onChange={event => setRefs(current => ({ ...current, [type]: event.target.value }))} placeholder="Or provider reference / allowed suffix"/><button className="button-secondary" disabled={busy} onClick={() => void saveReference(type)}>Save reference</button></div>)}
       <div className="verification-row"><div><b>Face verification selfie</b><small>Take or select a clear selfie. It is encrypted before storage and marked for manual review.</small></div><span className={`document-state ${application.documents.Face !== 'Missing' ? 'is-pending' : ''}`}>{application.documents.Face}</span><label className="selfie-upload">{selfie ? 'Selfie selected' : 'Capture selfie'}<input type="file" accept="image/jpeg,image/png" capture="user" onChange={event => void saveSelfie(event)}/></label></div>
       {stepNavigation(2)}
     </section>

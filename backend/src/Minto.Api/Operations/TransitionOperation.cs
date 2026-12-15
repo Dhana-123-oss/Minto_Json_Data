@@ -26,7 +26,7 @@ public static class TransitionOperation
         var allowed = role switch
         {
             "Picker" => request.Status is OrderStatus.Picking or OrderStatus.Picked or OrderStatus.Packed or OrderStatus.ReadyForPickup,
-            "Rider" => request.Status is OrderStatus.Assigned or OrderStatus.Accepted or OrderStatus.OutForDelivery or OrderStatus.Delivered,
+            "Rider" => request.Status is OrderStatus.Assigned or OrderStatus.Accepted or OrderStatus.OutForDelivery or OrderStatus.Delivered or OrderStatus.FailedDelivery or OrderStatus.ReturningToStore,
             "Admin" => true,
             _ => false
         };
@@ -45,7 +45,7 @@ public static class TransitionOperation
         if (role == "Rider" && request.Status == OrderStatus.Assigned &&
             !await db.Riders.AnyAsync(rider => rider.Id == actor && rider.IsOnline && !rider.IsSuspended, ct))
             return Results.Conflict(new { error = "Go online before accepting a new delivery assignment." });
-        var order = await mediator.Send(new TransitionOrderCommand(id, request.Status, actor, request.PickupCode), ct);
+        var order = await mediator.Send(new TransitionOrderCommand(id, request.Status, actor, request.PickupCode, request.Note), ct);
         var response = OrderResponse.From(order);
         return Results.Ok(user.IsInRole("Rider") ? response with { PickupCode = null } : response);
     }

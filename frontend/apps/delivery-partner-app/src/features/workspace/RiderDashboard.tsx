@@ -7,6 +7,9 @@ import { RiderPageHeader } from './components/RiderPageHeader';
 import { AvailabilityPage } from './pages/AvailabilityPage';
 import { DeliveriesPage } from './pages/DeliveriesPage';
 import { EarningsPage } from './pages/EarningsPage';
+import { IncentivesPage } from './pages/IncentivesPage';
+import { DeliveryHistoryPage } from './pages/DeliveryHistoryPage';
+import { RatingsPage } from './pages/RatingsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import type { RiderTab, RiderWorkspaceData } from './types';
 
@@ -20,6 +23,9 @@ type Props = RiderWorkspaceData & {
   onAllocateDevelopmentOrder: (code: string) => void;
   onQrScan: (value: string) => void;
   onReportIssue: (event: FormEvent) => void;
+  onFailDelivery: (reason: string) => void;
+  onStartReturn: () => void;
+  onConfirmReturn: () => void;
   onSignOut: () => void;
   shareLocation: () => void;
   sharingLocation: boolean;
@@ -29,17 +35,22 @@ type Props = RiderWorkspaceData & {
   setDeliveryOtp: (value: string) => void;
   supportText: string;
   setSupportText: (value: string) => void;
+  supportType: string;
+  setSupportType: (value: string) => void;
 };
 
 const navigation: { id: RiderTab; icon: string; label: string }[] = [
   { id: 'deliveries', icon: '▣', label: 'Deliveries' },
   { id: 'availability', icon: '◷', label: 'Availability' },
   { id: 'earnings', icon: '₹', label: 'Earnings' },
+  { id: 'incentives', icon: '★', label: 'Gigs & incentives' },
+  { id: 'history', icon: '↻', label: 'Delivery history' },
+  { id: 'ratings', icon: '☆', label: 'Ratings' },
   { id: 'profile', icon: '♙', label: 'Profile & support' },
 ];
 
 export function RiderDashboard(props: Props) {
-  const [tab, setTab] = useState<RiderTab>('deliveries');
+  const [tab, setTab] = useState<RiderTab>(() => new URLSearchParams(window.location.search).has('payout_onboarding') ? 'earnings' : 'deliveries');
   const [scanMode, setScanMode] = useState<'allocation' | 'pickup' | null>(null);
   const { pickupCode, deliveryOtp, setPickupCode, setDeliveryOtp, supportText, setSupportText } = props;
   const { session, orders, overview, selected, selectedId, setSelectedId, online, loading, busy, error,
@@ -60,10 +71,13 @@ export function RiderDashboard(props: Props) {
       <RiderPageHeader tab={tab} loading={loading} busy={busy} onRefresh={() => void load()} />
       {error && <div className="alert" role="alert">{error}</div>}{notice && <div className="notice" role="status">✓ {notice}</div>}{locationError && <div className="alert" role="alert">{locationError}</div>}
       <RiderOverviewStats orders={orders} overview={overview} online={online} />
-      {tab === 'deliveries' && <DeliveriesPage {...props} setSelectedId={changeOrder} pickupCode={pickupCode} deliveryOtp={deliveryOtp} setPickupCode={setPickupCode} setDeliveryOtp={setDeliveryOtp} onScan={setScanMode} onAcceptAssignment={props.onAcceptOrder} onStartDelivery={onStartDelivery} onReject={onRejectAssignment} onConfirmPickup={onConfirmPickup} onFinishDelivery={onAdvanceOrder} onShareLocation={shareLocation} sharingLocation={sharingLocation} onManageAvailability={() => setTab('availability')} />}
+        {tab === 'deliveries' && <DeliveriesPage {...props} setSelectedId={changeOrder} pickupCode={pickupCode} deliveryOtp={deliveryOtp} setPickupCode={setPickupCode} setDeliveryOtp={setDeliveryOtp} onScan={setScanMode} onAcceptAssignment={props.onAcceptOrder} onStartDelivery={onStartDelivery} onReject={onRejectAssignment} onConfirmPickup={onConfirmPickup} onFinishDelivery={onAdvanceOrder} onShareLocation={shareLocation} sharingLocation={sharingLocation} onFailDelivery={props.onFailDelivery} onStartReturn={props.onStartReturn} onConfirmReturn={props.onConfirmReturn} onManageAvailability={() => setTab('availability')} />}
       {tab === 'availability' && <AvailabilityPage overview={overview} online={online} busy={busy} onToggle={onToggleAvailability} />}
       {tab === 'earnings' && <EarningsPage overview={overview} />}
-      {tab === 'profile' && <ProfilePage session={session} overview={overview} supportText={supportText} setSupportText={setSupportText} busy={busy} onSubmit={onReportIssue} onSignOut={onSignOut} />}
+      {tab === 'incentives' && <IncentivesPage />}
+      {tab === 'history' && <DeliveryHistoryPage />}
+      {tab === 'ratings' && <RatingsPage />}
+      {tab === 'profile' && <ProfilePage session={session} overview={overview} supportText={supportText} setSupportText={setSupportText} supportType={props.supportType} setSupportType={props.setSupportType} notice={notice} busy={busy} onSubmit={onReportIssue} onSignOut={onSignOut} />}
     </main>
     {scanMode && <RiderQrScanner onDetected={detectQr} onClose={() => setScanMode(null)} onDevelopmentCode={scanMode === 'allocation' && import.meta.env.DEV ? onAllocateDevelopmentOrder : undefined} />}
   </div>;
