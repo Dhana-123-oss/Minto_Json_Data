@@ -76,7 +76,7 @@ export default function App() {
         api<Shift[]>(`/features/shifts${scope}`),
         api<Summary>(`/features/dashboard${scope}`),
         api<Report>(`/manager/reports${scope}`),
-        api<{ lowStock: { id: string; name: string; available: number }[] }>(`/manager/alerts${scope}`),
+        api<{ lowStock: { id: string; name: string; available: number }[] }>(`/manager/alerts${scope}`).catch(() => ({ lowStock: [] })),
       ]);
 
       setStores(storeData);
