@@ -3,7 +3,8 @@ import type { Product } from '../../../types';
 import { api } from '../../../services/api';
 
 export function InventoryPage({ products, storeId, onStock, onLocation, onCreate, loading }: { products: Product[]; storeId:string; onStock:(id:string,available:number)=>void; onLocation:(id:string,shelf:string,rack:string)=>void; onCreate:(body:{name:string;category:string;price:number;stock:number})=>void; loading:boolean }) {
-  const [name,setName]=useState(''); const [category,setCategory]=useState('Fresh produce'); const [price,setPrice]=useState(''); const [stock,setStock]=useState('');
+  const [name,setName]=useState(''); const [category,setCategory]=useState(''); const [price,setPrice]=useState(''); const [stock,setStock]=useState('');
+  const categories=[...new Set(products.map(product=>product.category.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const [edit,setEdit]=useState<Record<string,string>>({}); const [locations,setLocations]=useState<Record<string,{shelf:string;rack:string}>>({});
   const [movements,setMovements]=useState<Array<{id:string;productId:string;type:string;quantityDelta:number;reason:string;actorId:string;createdAt:string}>>([]);
   useEffect(()=>setLocations({}),[storeId]);
@@ -12,7 +13,7 @@ export function InventoryPage({ products, storeId, onStock, onLocation, onCreate
   return <section className="content-panel inventory-page"><header className="content-panel-heading"><div><small>CATALOG & STOCK</small><h2>Inventory</h2><p>Manage product prices, stock levels, and picker locations for this branch.</p></div><span className="inventory-count">{products.length} products</span></header>
     <form className="create-product-form" onSubmit={submit} aria-label="Create a catalog product">
       <label className="create-product-field"><span>Product name</span><input required autoComplete="off" placeholder="e.g. Fresh tomatoes" value={name} onChange={e=>setName(e.target.value)}/></label>
-      <label className="create-product-field"><span>Category</span><input required placeholder="e.g. Fresh produce" value={category} onChange={e=>setCategory(e.target.value)}/></label>
+      <label className="create-product-field"><span>Category</span><select required value={category} onChange={e=>setCategory(e.target.value)}><option value="" disabled>{categories.length?'Choose a category':'No categories available'}</option>{categories.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
       <label className="create-product-field"><span>Selling price (₹)</span><input required type="number" min="0.01" step="0.01" inputMode="decimal" placeholder="Enter price" value={price} onChange={e=>setPrice(e.target.value)}/></label>
       <label className="create-product-field"><span>Opening stock (units)</span><input required type="number" min="0" step="1" inputMode="numeric" placeholder="Enter quantity" value={stock} onChange={e=>setStock(e.target.value)}/></label>
       <button className="primary-button" disabled={loading}>{loading?'Saving product…':'Add product'}</button>
