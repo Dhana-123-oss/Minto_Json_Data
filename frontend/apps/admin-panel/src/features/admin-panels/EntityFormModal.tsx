@@ -17,7 +17,7 @@ type EntityFormModalProps = {
 };
 
 const formTitles: Record<string, string> = {
-  store: 'Add a store',
+  store: 'Create a store',
   coupon: 'Create a coupon',
   product: 'Create a product',
   category: 'Create a category',
@@ -76,7 +76,7 @@ export function EntityFormModal({ type, categories, onClose, onSubmit }: EntityF
         <div className="modal-actions">
           <button type="button" className="secondary-button" onClick={onClose}>Cancel</button>
           <button className="primary-button compact">
-            {type === 'refund' ? 'Create & approve' : 'Submit to API'}
+            {type === 'refund' ? 'Create & approve' : type === 'store' ? 'Create Store' : 'Submit to API'}
             <ArrowUpRight size={15} />
           </button>
         </div>
