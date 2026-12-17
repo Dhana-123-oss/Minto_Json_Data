@@ -843,6 +843,8 @@ public static class FeatureEndpoints
         var closest = eligible.FirstOrDefault();
         return Results.Ok(new { serviceable = closest is not null, store = closest, checkedAt = DateTimeOffset.UtcNow });
     }
+    private static bool ValidCoordinates(decimal latitude, decimal longitude) => latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180;
+
     private static async Task<IResult> ServiceabilityForAddress(string address, MintoDbContext db, AddressGeocodingService geocoder, Microsoft.AspNetCore.Hosting.IWebHostEnvironment environment, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(address)) return Results.BadRequest(new { error = "Enter your complete delivery address." });
@@ -855,7 +857,7 @@ public static class FeatureEndpoints
         if (environment.IsDevelopment())
         {
             var localStore = FindLocalStoreAddressMatch(address, stores);
-            if (localStore is not null)
+            if (localStore is not null && ValidCoordinates(localStore.Latitude, localStore.Longitude))
             {
                 location = new GeocodedAddress(localStore.Latitude, localStore.Longitude, $"{address} (local demo location near {localStore.Name})");
                 usedLocalStoreMatch = true;
@@ -868,6 +870,7 @@ public static class FeatureEndpoints
             catch (HttpRequestException) { }
         }
         if (location is null) return Results.BadRequest(new { error = "We could not find that address. Add the area, town and PIN code, then try again." });
+        if (!ValidCoordinates(location.Latitude, location.Longitude)) return Results.BadRequest(new { error = "The address resolved to invalid coordinates. Check the store location or enter a more specific delivery address." });
         var now = DateTimeOffset.UtcNow;
         var eligible = stores.Select(store => new
         {
@@ -976,8 +979,8 @@ public static class FeatureEndpoints
         await db.SaveChangesAsync(ct);
         return Results.Ok(stock);
     }
-    private static async Task<IResult> CreateStore(StoreBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!IsAdmin(user)) return Results.Forbid(); var x = new StoreBranch { Name = body.Name, Address = body.Address, Latitude = body.Latitude, Longitude = body.Longitude, OpensAt = body.OpensAt, ClosesAt = body.ClosesAt, IsOpen = body.IsOpen ?? true, DeliveryRadiusKm = body.DeliveryRadiusKm }; db.Stores.Add(x); foreach (var productId in await db.Products.Select(p => p.Id).ToListAsync(ct)) db.StoreInventory.Add(new StoreInventoryItem { ProductId = productId, StoreId = x.Id.ToString(), Available = 0 }); db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Store branch created", Resource = $"Store:{x.Id}" }); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/stores/{x.Id}", x); }
-    private static async Task<IResult> UpdateStore(Guid id, StoreBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if ((!IsAdmin(user) && !user.IsInRole("Manager")) || (user.IsInRole("Manager") && !ManagerStoreMatches(user, id.ToString()))) return Results.Forbid(); var x = await db.Stores.FindAsync([id], ct); if (x is null) return Results.NotFound(); x.Name = body.Name; x.Address = body.Address; x.Latitude = body.Latitude; x.Longitude = body.Longitude; x.OpensAt = body.OpensAt; x.ClosesAt = body.ClosesAt; if (body.IsOpen.HasValue) x.IsOpen = body.IsOpen.Value; x.DeliveryRadiusKm = body.DeliveryRadiusKm; db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Store hours, availability, or service area updated", Resource = $"Store:{id};Open:{x.OpensAt};Close:{x.ClosesAt};IsOpen:{x.IsOpen}" }); await db.SaveChangesAsync(ct); return Results.Ok(x); }
+    private static async Task<IResult> CreateStore(StoreBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!IsAdmin(user)) return Results.Forbid(); if (!ValidCoordinates(body.Latitude, body.Longitude)) return Results.BadRequest(new { error = "Enter a valid store latitude and longitude." }); var x = new StoreBranch { Name = body.Name, Address = body.Address, Latitude = body.Latitude, Longitude = body.Longitude, OpensAt = body.OpensAt, ClosesAt = body.ClosesAt, IsOpen = body.IsOpen ?? true, DeliveryRadiusKm = body.DeliveryRadiusKm }; db.Stores.Add(x); foreach (var productId in await db.Products.Select(p => p.Id).ToListAsync(ct)) db.StoreInventory.Add(new StoreInventoryItem { ProductId = productId, StoreId = x.Id.ToString(), Available = 0 }); db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Store branch created", Resource = $"Store:{x.Id}" }); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/stores/{x.Id}", x); }
+    private static async Task<IResult> UpdateStore(Guid id, StoreBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if ((!IsAdmin(user) && !user.IsInRole("Manager")) || (user.IsInRole("Manager") && !ManagerStoreMatches(user, id.ToString()))) return Results.Forbid(); if (!ValidCoordinates(body.Latitude, body.Longitude)) return Results.BadRequest(new { error = "Enter a valid store latitude and longitude." }); var x = await db.Stores.FindAsync([id], ct); if (x is null) return Results.NotFound(); x.Name = body.Name; x.Address = body.Address; x.Latitude = body.Latitude; x.Longitude = body.Longitude; x.OpensAt = body.OpensAt; x.ClosesAt = body.ClosesAt; if (body.IsOpen.HasValue) x.IsOpen = body.IsOpen.Value; x.DeliveryRadiusKm = body.DeliveryRadiusKm; db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Store hours, availability, or service area updated", Resource = $"Store:{id};Open:{x.OpensAt};Close:{x.ClosesAt};IsOpen:{x.IsOpen}" }); await db.SaveChangesAsync(ct); return Results.Ok(x); }
     private static async Task<IResult> CreateSupplier(SupplierBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!IsAdmin(user) && !user.IsInRole("Manager")) return Results.Forbid(); var x = new Supplier { Name = body.Name, Contact = body.Contact }; db.Suppliers.Add(x); db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Supplier created", Resource = $"Supplier:{x.Id};Name:{x.Name}" }); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/suppliers/{x.Id}", x); }
     private static async Task<IResult> ListSuppliers(MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) => IsAdmin(user) || user.IsInRole("Manager") ? Results.Ok(await db.Suppliers.OrderBy(x => x.Name).ToListAsync(ct)) : Results.Forbid();
     private static async Task<IResult> CreatePurchaseOrder(PurchaseOrderBody body, MintoDbContext db, ClaimsPrincipal user, CancellationToken ct) { if (!IsAdmin(user) && !user.IsInRole("Manager")) return Results.Forbid(); var x = new Domain.PurchaseOrder { SupplierId = body.SupplierId, StoreId = body.StoreId, Lines = body.Lines.Select(l => new PurchaseOrderLine { ProductId = l.ProductId, Quantity = l.Quantity }).ToList() }; db.PurchaseOrders.Add(x); db.AuditEntries.Add(new AuditEntry { ActorId = Actor(user), Action = "Purchase order created", Resource = $"PurchaseOrder:{x.Id};Store:{x.StoreId};Supplier:{x.SupplierId}" }); await db.SaveChangesAsync(ct); return Results.Created($"/api/v1/features/purchase-orders/{x.Id}", x); }
