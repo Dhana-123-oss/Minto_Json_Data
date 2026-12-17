@@ -132,7 +132,7 @@ export default function App() {
   async function updateStock(id: string, available: number) {
     const reason = await prompt.ask('Reason for this stock adjustment');
     if (!reason?.trim()) return;
-    await run(() => api(`/features/catalog/products/${id}/stock`, { available, storeId, reason }, 'PUT'), 'Branch inventory quantity saved.');
+    await run(() => api(`/features/catalog/products/${id}/stock`, { available, storeId, reason: reason.trim() }, 'PUT'), 'Branch inventory quantity saved.');
   }
 
   async function updateLocation(id: string, shelf: string, rack: string) {
